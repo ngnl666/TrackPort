@@ -1,0 +1,6 @@
+# api.<domain> → backend。Caddy 會自動申請與續期 HTTPS 憑證。
+# 回應是 text/event-stream 時 reverse_proxy 會立即 flush，SSE 不需要額外關緩衝；
+# 這裡刻意不開 encode（壓縮），避免 SSE 被壓縮器緩衝住。
+{$API_DOMAIN} {
+	reverse_proxy backend:4000
+}

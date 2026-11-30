@@ -1,0 +1,108 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { CookieOptions } from 'express';
+import { jwtVerify, SignJWT } from 'jose';
+import type { UserRole } from '@trackport/contracts';
+import { ENV, type Env } from '../config/env.js';
+
+export const SESSION_COOKIE = 'tp_session';
+export const OAUTH_TX_COOKIE = 'tp_oauth_tx';
+
+const SESSION_TTL_S = 7 * 24 * 60 * 60;
+const OAUTH_TX_TTL_S = 10 * 60;
+
+export interface Session {
+  userId: string;
+  role: UserRole;
+}
+
+/** OAuth 來回途中要記住的值；放在短效、簽章過的 cookie，API 不必存狀態 */
+export interface OAuthTx {
+  state: string;
+  nonce: string;
+  codeVerifier: string;
+}
+
+@Injectable()
+export class SessionService {
+  private readonly key: Uint8Array;
+
+  constructor(@Inject(ENV) private readonly env: Env) {
+    this.key = new TextEncoder().encode(env.SESSION_SECRET);
+  }
+
+  /**
+   * app. 與 api. 是同一個 site（上層網域相同），SameSite=Lax 就能讓瀏覽器在
+   * fetch / EventSource（withCredentials）時帶上 cookie，又能擋掉跨站 POST。
+   */
+  cookieOptions(maxAgeS: number, path = '/'): CookieOptions {
+    return {
+      httpOnly: true,
+      secure: this.env.API_PUBLIC_URL.startsWith('https://'),
+      sameSite: 'lax',
+      domain: this.env.COOKIE_DOMAIN || undefined,
+      path,
+      maxAge: maxAgeS * 1000,
+    };
+  }
+
+  get sessionCookie() {
+    return { name: SESSION_COOKIE, options: this.cookieOptions(SESSION_TTL_S) };
+  }
+
+  get oauthTxCookie() {
+    return { name: OAUTH_TX_COOKIE, options: this.cookieOptions(OAUTH_TX_TTL_S, '/auth') };
+  }
+
+  signSession(session: Session): Promise<string> {
+    return new SignJWT({ role: session.role })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(session.userId)
+      .setAudience('session')
+      .setIssuedAt()
+      .setExpirationTime(`${SESSION_TTL_S}s`)
+      .sign(this.key);
+  }
+
+  async verifySession(token: string): Promise<Session | null> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, {
+        audience: 'session',
+        algorithms: ['HS256'],
+      });
+      if (!payload.sub || (payload.role !== 'admin' && payload.role !== 'user')) return null;
+      return { userId: payload.sub, role: payload.role };
+    } catch {
+      return null;
+    }
+  }
+
+  signOAuthTx(tx: OAuthTx): Promise<string> {
+    return new SignJWT({ ...tx })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setAudience('oauth_tx')
+      .setIssuedAt()
+      .setExpirationTime(`${OAUTH_TX_TTL_S}s`)
+      .sign(this.key);
+  }
+
+  async verifyOAuthTx(token: string | undefined): Promise<OAuthTx | null> {
+    if (!token) return null;
+    try {
+      const { payload } = await jwtVerify(token, this.key, {
+        audience: 'oauth_tx',
+        algorithms: ['HS256'],
+      });
+      const { state, nonce, codeVerifier } = payload;
+      if (
+        typeof state !== 'string' ||
+        typeof nonce !== 'string' ||
+        typeof codeVerifier !== 'string'
+      ) {
+        return null;
+      }
+      return { state, nonce, codeVerifier };
+    } catch {
+      return null;
+    }
+  }
+}

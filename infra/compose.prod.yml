@@ -1,0 +1,46 @@
+# 正式環境覆寫：docker compose -f compose.yml -f compose.prod.yml up -d
+# 2 GiB 主機的記憶體預算（估計值，上線後以 docker stats 實測調整）：
+#   PostgreSQL 256 MB、Redis 128 MB、Caddy 64 MB、backend 900 MB，系統與緩衝約 600 MB
+services:
+  postgres:
+    ports: !reset []
+    mem_limit: 256m
+    restart: unless-stopped
+
+  redis:
+    ports: !reset []
+    mem_limit: 128m
+    restart: unless-stopped
+
+  backend:
+    # 正式環境不在主機上 build，直接拉 GitHub Actions 推到 GHCR 的映像檔
+    build: !reset null
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE is required}
+    ports: !reset []
+    env_file:
+      - path: /opt/trackport/.env
+        required: true
+    environment:
+      NODE_ENV: production
+      MIGRATE_ON_BOOT: 'true'
+      NODE_OPTIONS: --max-old-space-size=640
+    mem_limit: 900m
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports: ['80:80', '443:443', '443:443/udp']
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend: { condition: service_healthy }
+    mem_limit: 64m
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  esbuild: true
+
+minimumReleaseAgeExclude:
+  - postgres@4.2.0

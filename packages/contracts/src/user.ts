@@ -1,0 +1,24 @@
+import { z } from 'zod';
+
+export const UserRole = z.enum(['admin', 'user']);
+export type UserRole = z.infer<typeof UserRole>;
+
+/** GET /me */
+export const MeResponse = z.object({
+  id: z.uuid(),
+  email: z.email(),
+  name: z.string().nullable(),
+  avatarUrl: z.url().nullable(),
+  role: UserRole,
+});
+export type MeResponse = z.infer<typeof MeResponse>;
+
+/** GET /me/usage — admin 的 limit 為 null（不受限） */
+export const UsageResponse = z.object({
+  period: z.string().regex(/^\d{4}-\d{2}$/),
+  used: z.number().int().nonnegative(),
+  limit: z.number().int().positive().nullable(),
+  remaining: z.number().int().nonnegative().nullable(),
+  resetsAt: z.iso.datetime({ offset: true }),
+});
+export type UsageResponse = z.infer<typeof UsageResponse>;
