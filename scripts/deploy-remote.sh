@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 在 EC2 上執行（由 deploy workflow 呼叫）：bash /opt/trackport/deploy-remote.sh <image>
-# 秘密放在 SSM Parameter Store 的 /trackport/prod/ 底下，每次部署重新產生 .env，不進 repo。
+# Runs on EC2 (invoked by the deploy workflow): bash /opt/trackport/deploy-remote.sh <image>
+# Secrets live in SSM Parameter Store under /trackport/prod/; .env is regenerated on every deploy and never committed.
 set -euo pipefail
 
 IMAGE="${1:?usage: deploy-remote.sh <image>}"
@@ -15,7 +15,7 @@ aws ssm get-parameters-by-path --path "$SSM_PATH" --recursive --with-decryption 
   done > .env.tmp
 mv .env.tmp .env
 
-# compose 檔裡的 ${API_DOMAIN}、${POSTGRES_PASSWORD} 也從同一份 .env 取值
+# ${API_DOMAIN} and ${POSTGRES_PASSWORD} in the compose files come from the same .env
 set -a
 # shellcheck disable=SC1091
 . ./.env

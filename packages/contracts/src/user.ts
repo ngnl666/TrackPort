@@ -13,7 +13,7 @@ export const MeResponse = z.object({
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
-/** GET /me/usage — admin 的 limit 為 null（不受限） */
+/** GET /me/usage; limit is null for admins (unlimited) */
 export const UsageResponse = z.object({
   period: z.string().regex(/^\d{4}-\d{2}$/),
   used: z.number().int().nonnegative(),

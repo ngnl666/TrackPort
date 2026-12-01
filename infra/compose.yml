@@ -1,5 +1,5 @@
-# 本機與正式環境共用的服務定義；正式環境用 compose.prod.yml 覆寫。
-# 本機開發通常只起資料庫：pnpm infra:up（postgres、redis），API 用 pnpm dev 跑。
+# Service definitions shared by local and production; production overrides live in compose.prod.yml.
+# Locally you usually start only the datastores with pnpm infra:up and run the API with pnpm dev.
 name: trackport
 
 services:
@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: trackport
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trackport}
       POSTGRES_DB: trackport
-    # 記憶體預算 256 MB，shared_buffers 128 MB
+    # Memory budget 256 MB, shared_buffers 128 MB
     command: ['postgres', '-c', 'shared_buffers=128MB', '-c', 'max_connections=30']
     ports: ['5432:5432']
     volumes: ['pgdata:/var/lib/postgresql/data']
@@ -21,7 +21,7 @@ services:
 
   redis:
     image: redis:8-alpine
-    # 佇列資料不能被淘汰，所以用 noeviction；快取 key 一律自己帶 TTL
+    # Queue data must never be evicted, hence noeviction; cache keys always carry their own TTL
     command:
       [
         'redis-server',

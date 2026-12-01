@@ -5,7 +5,7 @@ import { DB } from './tokens.js';
 
 const DB_HANDLE = Symbol('DB_HANDLE');
 
-/** ADR-001：Drizzle 沒有官方 Nest 模組，自己包一個 provider */
+/** ADR-0001: Drizzle has no official Nest module, so wrap it in our own provider */
 @Global()
 @Module({
   providers: [

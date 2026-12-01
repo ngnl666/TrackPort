@@ -13,7 +13,7 @@ export async function runMigrations(url: string): Promise<void> {
   }
 }
 
-// 直接執行：node dist/migrate.js
+// Run directly: node dist/migrate.js
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const url = process.env.DATABASE_URL;
   if (!url) {

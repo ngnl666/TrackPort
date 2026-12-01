@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-/** GET /events/ping 的每一則 SSE 資料，用來驗證跨網域 cookie 與 Caddy 串流 */
+/** Payload of each GET /events/ping SSE message, used to verify the cross-subdomain cookie and Caddy streaming */
 export const PingEvent = z.object({
   seq: z.number().int().nonnegative(),
   at: z.iso.datetime(),

@@ -25,7 +25,7 @@ export class SessionGuard implements CanActivate {
   }
 }
 
-/** 在 SessionGuard 之後使用，取得目前登入者 */
+/** Use after SessionGuard to get the current session */
 export const CurrentSession = createParamDecorator((_: unknown, ctx: ExecutionContext): Session => {
   const session = ctx.switchToHttp().getRequest<AuthedRequest>().session;
   if (!session) throw new UnauthorizedException();

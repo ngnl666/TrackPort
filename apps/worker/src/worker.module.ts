@@ -1,8 +1,8 @@
 import { Logger, Module, type OnApplicationBootstrap } from '@nestjs/common';
 
 /**
- * 「做事」的那一半：解析、比對、匯出的 BullMQ processors 會註冊在這裡（第 2 週起）。
- * MVP 以 APP_ROLE=all 和 API 跑在同一個進程；要拆開時用 APP_ROLE=worker 單獨啟動，程式不用改。
+ * The processing half: BullMQ processors for parsing, matching and export register here (from week 2).
+ * The MVP runs it in the API process with APP_ROLE=all; split it out with APP_ROLE=worker, no code changes.
  */
 @Module({})
 export class WorkerModule implements OnApplicationBootstrap {

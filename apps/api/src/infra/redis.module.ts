@@ -9,7 +9,7 @@ import { REDIS } from './tokens.js';
     {
       provide: REDIS,
       inject: [ENV],
-      // BullMQ 要求 maxRetriesPerRequest: null；之後佇列共用同一個設定
+      // BullMQ requires maxRetriesPerRequest: null; queues will share this setting later
       useFactory: (env: Env) => new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }),
     },
   ],

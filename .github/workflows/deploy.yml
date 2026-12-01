@@ -1,7 +1,7 @@
 name: Deploy backend
 
-# CI 在 main 綠燈後：建置映像檔 → 推到 GHCR → SSH 到 EC2 拉新版重啟。
-# 前端由 Vercel 的 Git 整合自動部署，不在這裡。
+# After CI passes on main: build the image -> push to GHCR -> SSH into EC2 to pull and restart.
+# The frontend is deployed by Vercel's Git integration, not here.
 on:
   workflow_run:
     workflows: [CI]
@@ -34,17 +34,17 @@ jobs:
           echo "name=ghcr.io/${owner}/trackport-backend" >> "$GITHUB_OUTPUT"
           echo "tag=${sha::12}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/api/Dockerfile
-          # t3.small 是 x86_64
+          # t3.small is x86_64
           platforms: linux/amd64
           push: true
           tags: |
@@ -61,11 +61,27 @@ jobs:
           IMAGE: ${{ steps.image.outputs.name }}:${{ steps.image.outputs.tag }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          install -m 600 /dev/null ~/ec2.pem && printf '%s\n' "$SSH_KEY" > ~/ec2.pem
-          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          scp -i ~/ec2.pem infra/compose.yml infra/compose.prod.yml infra/Caddyfile scripts/deploy-remote.sh \
+          missing=()
+          [ -n "$EC2_HOST" ] || missing+=(EC2_HOST)
+          [ -n "$SSH_KEY" ] || missing+=(EC2_SSH_KEY)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing secrets in the production environment: ${missing[*]} (Settings -> Environments -> production)"
+            exit 1
+          fi
+
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/ec2.pem
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/ec2.pem
+          if ! ssh-keyscan -T 15 -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null || ! [ -s ~/.ssh/known_hosts ]; then
+            echo "::error::Cannot reach $EC2_HOST:22. Check that the instance is running and its security group allows GitHub Actions on port 22"
+            exit 1
+          fi
+
+          ssh_opts=(-i ~/.ssh/ec2.pem -o ConnectTimeout=15)
+          scp "${ssh_opts[@]}" infra/compose.yml infra/compose.prod.yml infra/Caddyfile scripts/deploy-remote.sh \
             "$EC2_USER@$EC2_HOST:/opt/trackport/"
-          ssh -i ~/ec2.pem "$EC2_USER@$EC2_HOST" \
-            "echo '$GHCR_TOKEN' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin \
-             && bash /opt/trackport/deploy-remote.sh '$IMAGE' \
-             ; docker logout ghcr.io"
+          # Pass the token via stdin so it never shows up in the remote command line or ps
+          printf '%s' "$GHCR_TOKEN" | ssh "${ssh_opts[@]}" "$EC2_USER@$EC2_HOST" \
+            "docker login ghcr.io -u '${{ github.actor }}' --password-stdin \
+             && bash /opt/trackport/deploy-remote.sh '$IMAGE'; \
+             status=\$?; docker logout ghcr.io >/dev/null; exit \$status"

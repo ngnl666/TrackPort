@@ -14,7 +14,7 @@ const env = loadEnv({
 describe('SessionService', () => {
   const svc = new SessionService(env);
 
-  it('session token 可以來回簽發與驗證', async () => {
+  it('signs and verifies a session token round trip', async () => {
     const token = await svc.signSession({
       userId: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
       role: 'admin',
@@ -25,7 +25,7 @@ describe('SessionService', () => {
     });
   });
 
-  it('OAuth 暫存 token 不能拿來當 session（audience 不同）', async () => {
+  it('rejects an OAuth transaction token as a session (different audience)', async () => {
     const tx = await svc.signOAuthTx({ state: 's', nonce: 'n', codeVerifier: 'v' });
     await expect(svc.verifySession(tx)).resolves.toBeNull();
     await expect(svc.verifyOAuthTx(tx)).resolves.toEqual({
@@ -35,13 +35,13 @@ describe('SessionService', () => {
     });
   });
 
-  it('別的金鑰簽的 token 會被拒絕', async () => {
+  it('rejects a token signed with another key', async () => {
     const other = new SessionService({ ...env, SESSION_SECRET: 'b'.repeat(32) });
     const token = await other.signSession({ userId: 'x', role: 'user' });
     await expect(svc.verifySession(token)).resolves.toBeNull();
   });
 
-  it('正式環境的 cookie 設在上層網域、Secure、SameSite=Lax', () => {
+  it('sets the production cookie on the parent domain with Secure and SameSite=Lax', () => {
     expect(svc.sessionCookie.options).toMatchObject({
       httpOnly: true,
       secure: true,

@@ -46,7 +46,7 @@ export const decidedBy = pgEnum('decided_by', ['rule', 'llm', 'user']);
 export const llmPurpose = pgEnum('llm_purpose', ['parse_text', 'parse_image', 'judge']);
 export const cacheLayer = pgEnum('cache_layer', ['none', 'mapping', 'semantic', 'exact_image']);
 
-/** 使用者（以 Google 登入）與每月任務上限 */
+/** Users (Google sign-in) and their monthly job quota */
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   googleSub: text('google_sub').notNull().unique(),
@@ -59,7 +59,7 @@ export const users = pgTable('users', {
   updatedAt: updatedAt(),
 });
 
-/** 每月已用次數，用原子 upsert 扣除；(user_id, period) 唯一 */
+/** Jobs used per month, decremented with an atomic upsert; (user_id, period) is unique */
 export const usageCounters = pgTable(
   'usage_counters',
   {
@@ -72,7 +72,7 @@ export const usageCounters = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.period] })],
 );
 
-/** 各平台的授權；token 以 AES-GCM 加密存放 */
+/** Per-platform authorizations; tokens are stored AES-GCM encrypted */
 export const oauthAccounts = pgTable(
   'oauth_accounts',
   {
@@ -95,7 +95,7 @@ export const oauthAccounts = pgTable(
   (t) => [unique('oauth_accounts_user_provider_uq').on(t.userId, t.provider)],
 );
 
-/** 一次轉換任務；status 為狀態機（見核心流程） */
+/** One conversion job; status is a state machine (see the core flow in the spec) */
 export const conversionJobs = pgTable(
   'conversion_jobs',
   {
@@ -120,7 +120,7 @@ export const conversionJobs = pgTable(
   ],
 );
 
-/** 任務中的每一首歌 */
+/** Each track within a job */
 export const jobTracks = pgTable(
   'job_tracks',
   {
@@ -140,7 +140,7 @@ export const jobTracks = pgTable(
   (t) => [unique('job_tracks_job_position_uq').on(t.jobId, t.position)],
 );
 
-/** 每首歌的比對候選與分數 */
+/** Match candidates and scores for each track */
 export const trackCandidates = pgTable(
   'track_candidates',
   {
@@ -159,7 +159,7 @@ export const trackCandidates = pgTable(
   (t) => [index('track_candidates_job_track_idx').on(t.jobTrackId)],
 );
 
-/** MusicBrainz 標準化後的曲目 */
+/** Tracks normalized via MusicBrainz */
 export const canonicalTracks = pgTable(
   'canonical_tracks',
   {
@@ -174,7 +174,7 @@ export const canonicalTracks = pgTable(
   (t) => [index('canonical_tracks_isrc_idx').on(t.isrc)],
 );
 
-/** 全站共用的曲目對應表；(platform, canonical_track_id) 唯一 */
+/** Site-wide track mapping table; (platform, canonical_track_id) is unique */
 export const platformMappings = pgTable(
   'platform_mappings',
   {
@@ -191,7 +191,7 @@ export const platformMappings = pgTable(
   (t) => [primaryKey({ columns: [t.platform, t.canonicalTrackId] })],
 );
 
-/** 每次 AI 呼叫的成本與快取紀錄，也是每日預算的依據 */
+/** Cost and cache record of every AI call; also the basis for the daily budget */
 export const llmCalls = pgTable(
   'llm_calls',
   {

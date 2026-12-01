@@ -10,7 +10,7 @@ const base = {
 };
 
 describe('loadEnv', () => {
-  it('套用預設值並拆開 ADMIN_GOOGLE_SUBS', () => {
+  it('applies defaults and splits ADMIN_GOOGLE_SUBS', () => {
     const env = loadEnv({ ...base, ADMIN_GOOGLE_SUBS: ' 111, 222 ,' });
     expect(env.APP_ROLE).toBe('all');
     expect(env.PORT).toBe(4000);
@@ -18,11 +18,11 @@ describe('loadEnv', () => {
     expect(env.ADMIN_GOOGLE_SUBS).toEqual(['111', '222']);
   });
 
-  it('SESSION_SECRET 太短時列出錯誤欄位', () => {
+  it('names the failing field when SESSION_SECRET is too short', () => {
     expect(() => loadEnv({ ...base, SESSION_SECRET: 'short' })).toThrow(/SESSION_SECRET/);
   });
 
-  it('MIGRATE_ON_BOOT 接受 "true"', () => {
+  it('accepts "true" for MIGRATE_ON_BOOT', () => {
     expect(loadEnv({ ...base, MIGRATE_ON_BOOT: 'true' }).MIGRATE_ON_BOOT).toBe(true);
   });
 });

@@ -11,7 +11,7 @@ import { SESSION_COOKIE, SessionService } from '../src/auth/session.service.js';
 import { configureApp } from '../src/bootstrap.js';
 import { loadEnv } from '../src/config/env.js';
 
-// 本機先 `pnpm infra:up`；CI 用 services 容器並傳入 DATABASE_URL / REDIS_URL
+// Locally run `pnpm infra:up` first; CI uses service containers and passes DATABASE_URL / REDIS_URL
 const env = loadEnv({
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
@@ -56,7 +56,7 @@ describe('API (e2e)', () => {
     await handle?.close();
   });
 
-  it('GET /health 回報 Postgres 與 Redis 都正常', async () => {
+  it('GET /health reports Postgres and Redis up', async () => {
     const res = await request(app.getHttpServer()).get('/health').expect(200);
     expect(res.body).toEqual({
       status: 'up',
@@ -65,24 +65,24 @@ describe('API (e2e)', () => {
     });
   });
 
-  it('沒有 session cookie 時 /me 回 401', async () => {
+  it('GET /me returns 401 without a session cookie', async () => {
     await request(app.getHttpServer()).get('/me').expect(401);
   });
 
-  it('偽造的 session cookie 回 401', async () => {
+  it('returns 401 for a forged session cookie', async () => {
     await request(app.getHttpServer())
       .get('/me')
       .set('Cookie', `${SESSION_COOKIE}=not-a-jwt`)
       .expect(401);
   });
 
-  it('GET /me 回傳登入者，格式符合 contracts', async () => {
+  it('GET /me returns the signed-in user matching the contract', async () => {
     const res = await request(app.getHttpServer()).get('/me').set('Cookie', cookie).expect(200);
     const me = MeResponse.parse(res.body);
     expect(me).toMatchObject({ id: userId, email: 'e2e@example.com', role: 'user' });
   });
 
-  it('GET /me/usage 本月還沒用過時剩 10 次', async () => {
+  it('GET /me/usage shows 10 remaining before any job this month', async () => {
     const res = await request(app.getHttpServer())
       .get('/me/usage')
       .set('Cookie', cookie)
@@ -91,7 +91,7 @@ describe('API (e2e)', () => {
     expect(usage).toMatchObject({ used: 0, limit: 10, remaining: 10 });
   });
 
-  it('CORS 只允許前端網址並帶 credentials', async () => {
+  it('CORS allows only the web origin, with credentials', async () => {
     const res = await request(app.getHttpServer())
       .options('/me')
       .set('Origin', env.WEB_PUBLIC_URL)
@@ -100,7 +100,7 @@ describe('API (e2e)', () => {
     expect(res.headers['access-control-allow-credentials']).toBe('true');
   });
 
-  it('GET /events/ping 以 SSE 推送事件', async () => {
+  it('GET /events/ping streams SSE events', async () => {
     const url = new URL('/events/ping', await app.getUrl());
     const controller = new AbortController();
     const res = await fetch(url, { headers: { cookie }, signal: controller.signal });
@@ -122,7 +122,7 @@ describe('API (e2e)', () => {
     expect(PingEvent.parse(JSON.parse(data!))).toMatchObject({ seq: 0, userId });
   });
 
-  it('沒有設定 Google OAuth 時 /auth/google 回 503', async () => {
+  it('GET /auth/google returns 503 when Google OAuth is not configured', async () => {
     await request(app.getHttpServer()).get('/auth/google').expect(503);
   });
 });

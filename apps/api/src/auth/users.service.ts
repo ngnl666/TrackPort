@@ -12,7 +12,7 @@ export class UsersService {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  /** 第一次登入建立帳號；之後登入更新個人資料。名單上的 sub 會被設為 admin（名單移除不會自動降級） */
+  /** Creates the account on first login and refreshes the profile afterwards. Listed subs become admin (removal from the list does not demote) */
   async upsertFromGoogle(identity: GoogleIdentity): Promise<User> {
     const isAdmin = this.env.ADMIN_GOOGLE_SUBS.includes(identity.sub);
     const profile = { email: identity.email, name: identity.name, avatarUrl: identity.picture };

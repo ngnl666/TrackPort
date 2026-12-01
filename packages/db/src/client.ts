@@ -9,7 +9,7 @@ export interface DbHandle {
   close: () => Promise<void>;
 }
 
-/** 2 GiB 主機上連線數要小，預設 5 條就夠 API 與 worker 共用 */
+/** Keep the pool small on the 2 GiB host; 5 connections are enough for the API and worker together */
 export function createDb(url: string, options: { max?: number } = {}): DbHandle {
   const client = postgres(url, { max: options.max ?? 5, onnotice: () => {} });
   return {

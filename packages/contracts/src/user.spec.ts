@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { UsageResponse } from './user.js';
 
 describe('UsageResponse', () => {
-  it('admin 的 limit 與 remaining 可以是 null', () => {
+  it('allows null limit and remaining for admins', () => {
     const parsed = UsageResponse.parse({
       period: '2026-11',
       used: 3,
@@ -13,7 +13,7 @@ describe('UsageResponse', () => {
     expect(parsed.limit).toBeNull();
   });
 
-  it('拒絕格式錯誤的 period', () => {
+  it('rejects a malformed period', () => {
     expect(() =>
       UsageResponse.parse({
         period: '2026/11',

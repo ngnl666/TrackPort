@@ -15,7 +15,7 @@ export interface Session {
   role: UserRole;
 }
 
-/** OAuth 來回途中要記住的值；放在短效、簽章過的 cookie，API 不必存狀態 */
+/** Values to remember across the OAuth round trip; kept in a short-lived signed cookie so the API stays stateless */
 export interface OAuthTx {
   state: string;
   nonce: string;
@@ -31,8 +31,8 @@ export class SessionService {
   }
 
   /**
-   * app. 與 api. 是同一個 site（上層網域相同），SameSite=Lax 就能讓瀏覽器在
-   * fetch / EventSource（withCredentials）時帶上 cookie，又能擋掉跨站 POST。
+   * app. and api. are the same site (shared parent domain), so SameSite=Lax lets the browser
+   * send the cookie on fetch / EventSource (withCredentials) while still blocking cross-site POSTs.
    */
   cookieOptions(maxAgeS: number, path = '/'): CookieOptions {
     return {

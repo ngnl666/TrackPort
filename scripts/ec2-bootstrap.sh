@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 新開的 EC2（Amazon Linux 2023、t3.small）只需要跑一次：sudo bash ec2-bootstrap.sh
-# 做的事：安裝 Docker 與 Compose plugin、建立 2 GB swap、建立 /opt/trackport。
+# Run once on a fresh EC2 instance (Amazon Linux 2023, t3.small): sudo bash ec2-bootstrap.sh
+# Installs Docker and the Compose plugin, creates 2 GB of swap and /opt/trackport.
 set -euo pipefail
 
 COMPOSE_VERSION="${COMPOSE_VERSION:-v2.40.3}"
@@ -15,7 +15,7 @@ curl -fsSL "https://github.com/docker/compose/releases/download/${COMPOSE_VERSIO
   -o /usr/local/lib/docker/cli-plugins/docker-compose
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
-# 2 GiB 記憶體 + 2 GB swap；swappiness 調低，只在真的不夠時才用
+# 2 GiB RAM + 2 GB swap; low swappiness so swap is used only under real pressure
 if [ ! -f /swapfile ]; then
   dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
   chmod 600 /swapfile
@@ -31,4 +31,4 @@ install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" /opt/trackport
 docker --version
 docker compose version
 free -h
-echo "完成。請重新登入一次讓 $DEPLOY_USER 的 docker 群組生效。"
+echo "Done. Log out and back in so the docker group applies to $DEPLOY_USER."

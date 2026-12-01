@@ -54,7 +54,7 @@ pnpm dev                          # web :3000、api :4000
 
 1. **網域**：準備 `app.<domain>`（Vercel）與 `api.<domain>`（EC2）。
 2. **Google OAuth**：Google Cloud Console 建立「網頁應用程式」用戶端，授權重新導向 URI 填 `https://api.<domain>/auth/google/callback`（本機另加 `http://localhost:4000/auth/google/callback`）。
-3. **EC2**：t3.small、Amazon Linux 2023、EBS gp3 30 GB；安全群組只開 22（限自己 IP）、80、443。先在 Billing 設預算告警。
+3. **EC2**：t3.small、Amazon Linux 2023、EBS gp3 30 GB；安全群組只開 22、80、443。22 要允許 `0.0.0.0/0`，因為 GitHub Actions 的執行機器 IP 不固定；Amazon Linux 預設只接受金鑰登入、不能用密碼，風險可控。之後可以改用 SSM Run Command，就能完全關掉 22。先在 Billing 設預算告警。
    - 掛 IAM role，允許 `ssm:GetParametersByPath` 讀 `/trackport/prod/*`。
    - `sudo bash scripts/ec2-bootstrap.sh`（Docker、Compose、2 GB swap、`/opt/trackport`）。
    - `api.<domain>` 的 A 記錄指向 EC2 的 Elastic IP。

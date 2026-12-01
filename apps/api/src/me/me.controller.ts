@@ -18,7 +18,7 @@ export class MeController {
 
   private async user(session: Session) {
     const user = await this.users.findById(session.userId);
-    if (!user) throw new UnauthorizedException(); // 帳號被刪掉但 cookie 還在
+    if (!user) throw new UnauthorizedException(); // account deleted but the cookie is still around
     return user;
   }
 
@@ -28,7 +28,7 @@ export class MeController {
     return { id: u.id, email: u.email, name: u.name, avatarUrl: u.avatarUrl, role: u.role };
   }
 
-  /** 前端用來顯示「本月剩 N 次」；admin 不受限，limit 與 remaining 為 null */
+  /** Powers the "N jobs left this month" UI; admins are unlimited, so limit and remaining are null */
   @Get('usage')
   async usage(@CurrentSession() session: Session): Promise<UsageResponse> {
     const u = await this.user(session);

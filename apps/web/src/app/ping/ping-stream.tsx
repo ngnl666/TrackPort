@@ -31,7 +31,7 @@ export function PingStream() {
         source.close();
       }
     });
-    // 伺服器送完 30 則後關閉連線，EventSource 會觸發 error 並嘗試重連；收完就不算錯
+    // The server closes the stream after 30 events, which fires error and a reconnect; not a failure once all arrived
     source.onerror = () => {
       if (received >= 30) return;
       setStatus('error');

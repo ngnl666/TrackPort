@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-// 需要 Postgres 與 Redis：本機先 `pnpm infra:up`，CI 用 services 容器
+// Needs Postgres and Redis: run `pnpm infra:up` locally; CI uses service containers
 export default defineConfig({
   test: {
     globals: true,

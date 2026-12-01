@@ -11,10 +11,10 @@ import { RedisModule } from './infra/redis.module.js';
 import { MeModule } from './me/me.module.js';
 
 /**
- * APP_ROLE 決定這個進程載入哪些模組：
- * - api：收件（HTTP、auth、SSE）
- * - worker：做事（BullMQ processors），只留 /health 給 healthcheck
- * - all：MVP 預設，兩者同一個容器以省記憶體
+ * APP_ROLE decides which modules this process loads:
+ * - api: intake (HTTP, auth, SSE)
+ * - worker: processing (BullMQ processors); keeps only /health for the healthcheck
+ * - all: MVP default, both in one container to save memory
  */
 @Module({})
 export class AppModule {

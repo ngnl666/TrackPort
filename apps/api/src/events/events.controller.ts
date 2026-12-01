@@ -8,8 +8,9 @@ const PING_INTERVAL_MS = 2_000;
 const PING_COUNT = 30;
 
 /**
- * 第 1 週驗收用：瀏覽器從 app. 直連 api. 的 SSE，驗證跨網域 cookie 與 Caddy 不會緩衝串流。
- * 第 2 週的 GET /jobs/:id/events 會沿用同一套設定。
+ * Week 1 acceptance check: the browser on app. opens SSE directly against api. to verify the
+ * cross-subdomain cookie and that Caddy does not buffer the stream.
+ * GET /jobs/:id/events (week 2) reuses the same setup.
  */
 @Controller('events')
 @UseGuards(SessionGuard)

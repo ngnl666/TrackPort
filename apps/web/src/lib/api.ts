@@ -5,9 +5,9 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000
 export const loginUrl = `${API_URL}/auth/google`;
 
 /**
- * BFF：在 Next.js 伺服器端帶著使用者的 cookie 呼叫 API。
- * 登入 cookie 設在上層網域，所以 app. 收得到、也轉送得出去。
- * 回應一律用 contracts 的 Zod schema 驗證，前後端型別不會走樣。
+ * BFF: call the API from the Next.js server with the user's cookie.
+ * The login cookie lives on the parent domain, so app. receives it and can forward it.
+ * Responses are validated with the shared Zod contracts so both sides stay in sync.
  */
 export async function fetchSession(
   cookieHeader: string,

@@ -33,7 +33,7 @@ jobs:
       TURBO_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -41,7 +41,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm exec prettier --check .
-      # build 與 typecheck 分開跑：web 的兩者都會寫 .next，平行執行會互相干擾
+      # Run build and typecheck separately: both write apps/web/.next and clash when run in parallel
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test

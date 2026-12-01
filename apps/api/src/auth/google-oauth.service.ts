@@ -4,7 +4,7 @@ import { ENV, type Env } from '../config/env.js';
 import type { OAuthTx } from './session.service.js';
 
 const GOOGLE_ISSUER = new URL('https://accounts.google.com');
-/** 登入只要基本身分；YouTube scope 等匯出時再用 incremental authorization 另外要（第 4 週） */
+/** Login asks for basic identity only; the YouTube scope is requested at export time via incremental authorization (week 4) */
 const LOGIN_SCOPES = 'openid email profile';
 
 export interface GoogleIdentity {
@@ -42,13 +42,13 @@ export class GoogleOAuthService {
       .discoveryRequest(GOOGLE_ISSUER, { algorithm: 'oidc' })
       .then((res) => oauth.processDiscoveryResponse(GOOGLE_ISSUER, res))
       .catch((err: unknown) => {
-        this.asPromise = undefined; // 下次重試，不要把失敗快取起來
+        this.asPromise = undefined; // retry next time instead of caching the failure
         throw err;
       });
     return this.asPromise;
   }
 
-  /** 產生 Google 授權網址與要暫存在 cookie 的 state / nonce / PKCE verifier */
+  /** Builds the Google authorization URL and the state / nonce / PKCE verifier to keep in a cookie */
   async beginLogin(): Promise<{ url: string; tx: OAuthTx }> {
     const { client } = this.credentials();
     const as = await this.authorizationServer();
@@ -72,7 +72,7 @@ export class GoogleOAuthService {
     return { url: url.toString(), tx };
   }
 
-  /** 驗證 callback、換 token、驗 ID token，回傳 Google 身分 */
+  /** Validates the callback, exchanges the code, verifies the ID token and returns the Google identity */
   async completeLogin(callbackUrl: URL, tx: OAuthTx): Promise<GoogleIdentity> {
     const { client, auth } = this.credentials();
     const as = await this.authorizationServer();
@@ -93,7 +93,7 @@ export class GoogleOAuthService {
     const claims = oauth.getValidatedIdTokenClaims(result);
     if (!claims) throw new GoogleLoginError('missing id_token');
 
-    // 規格：以 sub 識別使用者，並確認 email_verified 為 true
+    // Spec: identify users by sub and require email_verified === true
     if (claims.email_verified !== true || typeof claims.email !== 'string') {
       throw new GoogleLoginError('email not verified');
     }
