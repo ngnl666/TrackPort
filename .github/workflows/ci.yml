@@ -41,6 +41,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm exec prettier --check .
+      - run: pnpm docs:check
       # Run build and typecheck separately: both write apps/web/.next and clash when run in parallel
       - run: pnpm build
       - run: pnpm typecheck

@@ -1,0 +1,1932 @@
+<title>TrackPort 架構圖</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="claude:viewport-fit-sides" content="cover" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap"
+/>
+<style>
+  /* VOICE work: a technical reference people come back to while building
+     IDEA a control-room system map: zones as steel panels, the chosen flow lit like a live circuit
+     PICTURE the full system map, pan/zoom, with a token travelling the current step
+     COLOUR steel ground, black ink, white panels, alarm red for the active path
+     TYPE Inter Tight 600 for titles + Inter (CJK falls back to PingFang / Noto Sans TC)
+     LAYOUT laptop: header over map (left) + notes panel (right); phone: header, map, panel stacked */
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#d5dbe0, #16191c);
+    --canvas: light-dark(#e4e8eb, #101315);
+    --zone: light-dark(#f6f7f8, #1c2024);
+    --zone2: light-dark(#e3e7ea, #262b30);
+    --zedge: light-dark(#b4bdc5, #3a4249);
+    --node: light-dark(#ffffff, #2a3036);
+    --ink: light-dark(#0b0d0e, #eef1f3);
+    --mute: light-dark(#56606a, #9ba5ae);
+    --line: light-dark(#a3acb4, #4b545c);
+    --red: light-dark(#e8251a, #ff5747);
+    --panel: light-dark(#eef1f3, #1a1e21);
+    --code: light-dark(#dde2e6, #2a3036);
+  }
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  html,
+  body {
+    margin: 0;
+    height: 100%;
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font:
+      15px/1.55 Inter,
+      'PingFang TC',
+      'Noto Sans TC',
+      'Microsoft JhengHei',
+      system-ui,
+      sans-serif;
+    overflow-x: clip;
+  }
+  code {
+    font:
+      0.88em ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      monospace;
+    background: var(--code);
+    padding: 1px 5px;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .app {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+  }
+  .top {
+    padding: 14px max(2vw, 16px, env(safe-area-inset-right, 0px)) 12px
+      max(2vw, 16px, env(safe-area-inset-left, 0px));
+    padding-top: max(14px, env(safe-area-inset-top, 0px));
+    display: grid;
+    gap: 10px;
+    border-bottom: 1px solid var(--zedge);
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 18px;
+  }
+  h1 {
+    font:
+      700 clamp(26px, 2.6vw, 34px) / 1.05 'Inter Tight',
+      Inter,
+      'PingFang TC',
+      sans-serif;
+    letter-spacing: -0.02em;
+    margin: 0;
+  }
+  .head p {
+    margin: 0;
+    color: var(--mute);
+    max-width: 72ch;
+  }
+  .chips {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .chip {
+    flex: none;
+    border: 1px solid var(--zedge);
+    background: var(--zone);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .chip:hover {
+    border-color: var(--ink);
+  }
+  .chip[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: var(--ink);
+  }
+  .main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    min-height: 0;
+  }
+  .stage {
+    position: relative;
+    overflow: hidden;
+    background: var(--canvas);
+    touch-action: none;
+    cursor: grab;
+  }
+  .stage:active {
+    cursor: grabbing;
+  }
+  .stage > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #world {
+    transform-origin: 0 0;
+  }
+  #world.anim {
+    transition: transform 0.4s ease;
+  }
+  .tools {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    display: flex;
+    gap: 6px;
+  }
+  .tools button {
+    min-width: 40px;
+    height: 40px;
+    border: 1px solid var(--zedge);
+    background: var(--node);
+    border-radius: 8px;
+    font-size: 16px;
+    padding: 0 12px;
+  }
+  .hint {
+    position: absolute;
+    left: 12px;
+    bottom: 14px;
+    font-size: 13px;
+    color: var(--mute);
+    pointer-events: none;
+  }
+  .panel {
+    overflow-y: auto;
+    background: var(--panel);
+    border-left: 1px solid var(--zedge);
+    padding: 20px 22px 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .panel h2 {
+    font:
+      700 24px/1.15 'Inter Tight',
+      Inter,
+      'PingFang TC',
+      sans-serif;
+    letter-spacing: -0.01em;
+    margin: 0 0 4px;
+  }
+  .kicker {
+    color: var(--mute);
+    font-size: 14px;
+    margin: 0 0 14px;
+  }
+  .panel p {
+    margin: 0 0 12px;
+  }
+  .panel h3 {
+    font-size: 14px;
+    font-weight: 600;
+    margin: 20px 0 8px;
+  }
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .principles li {
+    padding-left: 14px;
+    border-left: 3px solid var(--red);
+  }
+  .flowlink {
+    width: 100%;
+    text-align: left;
+    background: var(--zone);
+    border: 1px solid var(--zedge);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .flowlink:hover {
+    border-color: var(--ink);
+  }
+  .flowlink b {
+    display: block;
+    font-weight: 600;
+  }
+  .flowlink span {
+    color: var(--mute);
+    font-size: 14px;
+  }
+  .steps {
+    counter-reset: s;
+  }
+  .step {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 10px;
+    padding: 8px;
+  }
+  .step .n {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ink);
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .step .t {
+    font-weight: 600;
+    display: block;
+  }
+  .step .d {
+    display: block;
+    color: var(--mute);
+    font-size: 14px;
+  }
+  .step[aria-current='step'] {
+    background: var(--node);
+    box-shadow: inset 0 0 0 1.5px var(--red);
+  }
+  .step[aria-current='step'] .n {
+    background: var(--red);
+    border-color: var(--red);
+    color: #fff;
+  }
+  .step[aria-current='step'] .d {
+    color: var(--ink);
+  }
+  .files li code {
+    display: inline-block;
+  }
+  .nav {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    background: var(--panel);
+    display: flex;
+    gap: 8px;
+    padding: 14px 0 max(16px, env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--zedge);
+  }
+  .nav button {
+    flex: 1;
+    height: 44px;
+    border-radius: 10px;
+    border: 1px solid var(--zedge);
+    background: var(--node);
+  }
+  .nav button.primary {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: var(--ink);
+  }
+  .nav button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .back {
+    align-self: flex-start;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--mute);
+    margin-bottom: 10px;
+    font-size: 14px;
+  }
+  .back:hover {
+    color: var(--ink);
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .spacer {
+    height: 20px;
+  }
+  .tabs {
+    display: flex;
+    gap: 18px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tab {
+    flex: none;
+    white-space: nowrap;
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    padding: 4px 0 6px;
+    font-weight: 600;
+    color: var(--mute);
+    min-height: 36px;
+  }
+  .tab:hover {
+    color: var(--ink);
+  }
+  .tab[aria-selected='true'] {
+    color: var(--ink);
+    border-bottom-color: var(--red);
+  }
+  body[data-view]:not([data-view='map']) .chips {
+    display: none;
+  }
+  .seq {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    min-height: 0;
+  }
+  .seqfig {
+    overflow: auto;
+    background: var(--canvas);
+    padding: 24px;
+  }
+  .seqfig svg {
+    display: block;
+    width: 100%;
+    min-width: 640px;
+    max-width: 860px;
+    height: auto;
+    margin: 0 auto;
+  }
+  .sq-life {
+    stroke: var(--line);
+    stroke-dasharray: 4 5;
+  }
+  .sq-actor rect {
+    fill: var(--ink);
+  }
+  .sq-actor text {
+    fill: var(--bg);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .sq-msg {
+    stroke: var(--ink);
+    stroke-width: 1.4;
+  }
+  .sq-ah {
+    fill: var(--ink);
+  }
+  .sq-lab {
+    fill: var(--ink);
+    font-size: 13px;
+  }
+  .sq-ck {
+    fill: var(--red);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .sq-box rect {
+    fill: var(--node);
+    stroke: var(--ink);
+    stroke-width: 1.2;
+  }
+  .sq-box.chk rect {
+    stroke: var(--red);
+    stroke-width: 2.4;
+  }
+  .sq-box text {
+    fill: var(--ink);
+    font-size: 13px;
+  }
+  .sq-leg {
+    fill: var(--mute);
+    font-size: 13px;
+  }
+  .terms li b {
+    font-weight: 600;
+  }
+  .terms li {
+    padding-left: 14px;
+    border-left: 3px solid var(--zedge);
+  }
+  .warn li {
+    padding-left: 14px;
+    border-left: 3px solid var(--red);
+  }
+  .warn li b,
+  .extra li b {
+    font-weight: 600;
+  }
+  .extra li {
+    padding-left: 14px;
+    border-left: 3px solid var(--zedge);
+  }
+  .gomap {
+    display: block;
+    text-decoration: none;
+    color: inherit;
+  }
+  /* Database tab */
+  .db {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    min-height: 0;
+  }
+  .dbfig {
+    overflow: auto;
+    background: var(--canvas);
+    padding: 20px;
+  }
+  .dbfig svg {
+    display: block;
+    margin: 0 auto;
+  }
+  .dbg rect {
+    fill: var(--zone);
+    stroke: var(--zedge);
+  }
+  .tbl {
+    cursor: pointer;
+  }
+  .tbl .tb {
+    fill: var(--node);
+    stroke: var(--ink);
+    stroke-width: 1.2;
+  }
+  .tbl:hover .tb {
+    stroke-width: 2.2;
+  }
+  .tbl.sel .tb {
+    stroke: var(--red);
+    stroke-width: 2.6;
+  }
+  .tbl .th {
+    fill: var(--ink);
+  }
+  .tbl.sel .th {
+    fill: var(--red);
+  }
+  .tbl .tn {
+    fill: var(--bg);
+    font:
+      600 14px ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      monospace;
+  }
+  .tbl .tr {
+    stroke: var(--zedge);
+    stroke-width: 0.6;
+  }
+  .tbl .tc {
+    fill: var(--ink);
+    font-size: 13px;
+  }
+  .tbl .tt {
+    fill: var(--mute);
+    font-size: 13px;
+  }
+  .tk {
+    font-size: 12px;
+    font-weight: 700;
+    fill: var(--mute);
+  }
+  .tk.pk {
+    fill: var(--red);
+  }
+  .tk.fk {
+    fill: var(--ink);
+  }
+  .rel path {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 1.4;
+  }
+  .rel.logical path.rp {
+    stroke-dasharray: 5 4;
+  }
+  .rel.on path {
+    stroke: var(--ink);
+    stroke-width: 2;
+  }
+  .rel text {
+    fill: var(--mute);
+    font-size: 13px;
+    paint-order: stroke;
+    stroke: var(--canvas);
+    stroke-width: 4px;
+  }
+  .chain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .chain code.end {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .cols li {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--zedge);
+  }
+  .crow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  .crow .ty {
+    color: var(--mute);
+    font-size: 14px;
+  }
+  .key {
+    font-size: 12px;
+    font-weight: 700;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    padding: 0 4px;
+    color: var(--mute);
+  }
+  .key.pk {
+    color: var(--red);
+  }
+  .key.fk {
+    color: var(--ink);
+  }
+  .cols .d {
+    display: block;
+    color: var(--mute);
+    font-size: 14px;
+    margin-top: 2px;
+  }
+  /* Failures / cost / cache tabs: HTML diagrams that reflow on narrow screens */
+  .doc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    min-height: 0;
+  }
+  .docfig {
+    overflow: auto;
+    background: var(--canvas);
+    padding: 24px clamp(16px, 3vw, 32px) 32px;
+  }
+  .docfig h2 {
+    font:
+      700 22px/1.2 'Inter Tight',
+      Inter,
+      'PingFang TC',
+      sans-serif;
+    margin: 0 0 6px;
+  }
+  .lead {
+    color: var(--mute);
+    max-width: 72ch;
+    margin: 0 0 20px;
+  }
+  .card {
+    background: var(--node);
+    border: 1px solid var(--zedge);
+    border-radius: 12px;
+  }
+  .arrow {
+    text-align: center;
+    color: var(--mute);
+    font-size: 18px;
+    line-height: 1;
+    margin: 8px 0;
+  }
+  .origin {
+    width: fit-content;
+    margin: 0 auto;
+    padding: 8px 18px;
+    font-weight: 600;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .cols3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    align-items: stretch;
+  }
+  .lane {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .lane h3,
+  .pipe h3 {
+    margin: 0;
+    padding: 10px 14px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .lane.ink h3 {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .lane.red h3 {
+    background: var(--red);
+    color: #fff;
+  }
+  .lane.mute h3 {
+    background: var(--zone2);
+    color: var(--ink);
+  }
+  .ex {
+    margin: 0;
+    padding: 10px 14px 10px 30px;
+    font-size: 14px;
+    color: var(--mute);
+    border-bottom: 1px solid var(--zedge);
+  }
+  .flow {
+    list-style: none;
+    margin: 0;
+    padding: 12px 14px;
+    display: grid;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .flow li + li::before {
+    content: '↓';
+    display: block;
+    color: var(--mute);
+    margin-bottom: 6px;
+  }
+  .outcome {
+    margin-top: auto;
+    padding: 10px 14px;
+    border-top: 1px solid var(--zedge);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .pill {
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 2px 10px;
+    white-space: nowrap;
+  }
+  .pill.yes {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .pill.no {
+    border: 1px dashed var(--mute);
+    color: var(--mute);
+  }
+  .finish {
+    padding: 14px;
+  }
+  .finish h3 {
+    margin: 0 0 8px;
+    font-size: 15px;
+  }
+  .finish .flow {
+    padding: 0;
+  }
+  .srcs {
+    margin: 10px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .layers {
+    display: grid;
+    gap: 10px;
+    justify-items: center;
+  }
+  .layer {
+    width: calc(100% - var(--i) * 5%);
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px;
+    border-left: 4px solid var(--red);
+  }
+  .layer .num {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .layer h3 {
+    margin: 0;
+    font-size: 16px;
+  }
+  .layer .rule {
+    margin: 2px 0 10px;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 8px 16px;
+    margin: 0;
+    font-size: 14px;
+  }
+  .facts dt {
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .facts dd {
+    margin: 0;
+  }
+  .pipe {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .pipe h3 {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .pipe .facts {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
+  }
+  .pipe .miss {
+    margin-top: auto;
+    padding: 8px 14px;
+    border-top: 1px solid var(--zedge);
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .tail {
+    margin-top: 14px;
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+  .stats {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .stat b {
+    display: block;
+    font:
+      700 26px/1.1 'Inter Tight',
+      Inter,
+      sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat span {
+    color: var(--mute);
+    font-size: 14px;
+  }
+  /* SVG */
+  .zone {
+    fill: var(--zone);
+    stroke: var(--zedge);
+  }
+  .zone.inner {
+    fill: var(--zone2);
+    stroke: none;
+  }
+  .zlabel {
+    fill: var(--mute);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .edge .line {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 1.4;
+  }
+  .edge .hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 12;
+  }
+  .edge.on .line {
+    stroke: var(--ink);
+    stroke-width: 2;
+  }
+  .edge.hot .line {
+    stroke: var(--red);
+    stroke-width: 3.2;
+  }
+  .elabel {
+    display: none;
+  }
+  .edge.on .elabel,
+  .edge.near .elabel {
+    display: inline;
+  }
+  .elabel rect {
+    fill: var(--canvas);
+  }
+  .elabel text {
+    fill: var(--ink);
+    font-size: 13px;
+  }
+  .edge.hot .elabel text {
+    fill: var(--red);
+    font-weight: 600;
+  }
+  .dim {
+    opacity: 0.22;
+  }
+  .node {
+    cursor: pointer;
+  }
+  .node rect {
+    fill: var(--node);
+    stroke: var(--ink);
+    stroke-width: 1.2;
+  }
+  .node:hover rect {
+    stroke-width: 2.2;
+  }
+  .node.hot rect {
+    stroke: var(--red);
+    stroke-width: 2.6;
+  }
+  .node.sel rect {
+    stroke-width: 3;
+  }
+  .node .nt {
+    fill: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .node .ns {
+    fill: var(--mute);
+    font-size: 13px;
+  }
+  .ah {
+    fill: var(--line);
+  }
+  .ah.on {
+    fill: var(--ink);
+  }
+  .ah.hot {
+    fill: var(--red);
+  }
+  .badge rect {
+    fill: var(--ink);
+  }
+  .badge.hot rect {
+    fill: var(--red);
+  }
+  .badge text {
+    fill: var(--bg);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  #token {
+    fill: var(--red);
+    stroke: var(--canvas);
+    stroke-width: 3;
+  }
+  @media (max-width: 760px) {
+    .app {
+      height: auto;
+      grid-template-rows: auto auto;
+    }
+    .main {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stage {
+      height: 60svh;
+    }
+    .panel {
+      border-left: 0;
+      border-top: 1px solid var(--zedge);
+      padding-left: max(16px, env(safe-area-inset-left, 0px));
+      padding-right: max(16px, env(safe-area-inset-right, 0px));
+    }
+    .hint {
+      display: none;
+    }
+    .seq {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .seqfig {
+      padding: 16px;
+    }
+    .db {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .dbfig {
+      max-height: 70svh;
+      padding: 12px;
+    }
+    .doc,
+    .cols3 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .layer {
+      width: 100%;
+    }
+  }
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="head">
+      <h1 id="title">TrackPort 架構圖</h1>
+      <p id="summary"></p>
+    </div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="檢視">
+      <button class="tab" role="tab" data-view="map" aria-controls="main" aria-selected="true">
+        架構圖
+      </button>
+      <button class="tab" role="tab" data-view="seq" aria-controls="seq" aria-selected="false">
+        登入時序
+      </button>
+      <button class="tab" role="tab" data-view="db" aria-controls="db" aria-selected="false">
+        資料表
+      </button>
+      <button
+        class="tab"
+        role="tab"
+        data-view="failures"
+        aria-controls="failures"
+        aria-selected="false"
+      >
+        失敗與重試
+      </button>
+      <button class="tab" role="tab" data-view="cost" aria-controls="cost" aria-selected="false">
+        成本防護
+      </button>
+      <button class="tab" role="tab" data-view="cache" aria-controls="cache" aria-selected="false">
+        三層快取
+      </button>
+    </div>
+    <nav class="chips" id="chips" aria-label="資料流程"></nav>
+  </header>
+  <div class="main" id="main" role="tabpanel">
+    <section class="stage" id="stage" aria-label="架構圖，可拖曳與縮放">
+      <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+      <span class="hint">拖曳平移 · 滾輪或雙指縮放 · 點元件看說明</span>
+      <div class="tools">
+        <button id="zin" aria-label="放大">+</button>
+        <button id="zout" aria-label="縮小">−</button>
+        <button id="zfit">重設</button>
+      </div>
+    </section>
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
+  <div class="seq" id="seq" role="tabpanel" hidden>
+    <section class="seqfig" aria-label="Google 登入時序圖">
+      <svg viewBox="0 0 680 780" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Google 登入時序圖</title>
+        <desc>
+          瀏覽器、NestJS API 與 Google 之間的 OIDC Authorization Code Flow 加 PKCE，包含
+          state、nonce、code verifier 與 tp_oauth_tx、tp_session cookie。
+        </desc>
+        <defs>
+          <marker
+            id="sqah"
+            viewBox="0 0 10 10"
+            refX="8.5"
+            refY="5"
+            markerWidth="8"
+            markerHeight="8"
+            markerUnits="userSpaceOnUse"
+            orient="auto-start-reverse"
+          >
+            <path class="sq-ah" d="M0,1 L9,5 L0,9z" />
+          </marker>
+        </defs>
+        <line class="sq-life" x1="120" y1="64" x2="120" y2="740" />
+        <line class="sq-life" x1="340" y1="64" x2="340" y2="740" />
+        <line class="sq-life" x1="560" y1="64" x2="560" y2="740" />
+        <g class="sq-actor">
+          <rect x="40" y="20" width="160" height="44" rx="10" />
+          <text x="120" y="47" text-anchor="middle">瀏覽器</text>
+        </g>
+        <g class="sq-actor">
+          <rect x="255" y="20" width="170" height="44" rx="10" />
+          <text x="340" y="47" text-anchor="middle">NestJS API（api.）</text>
+        </g>
+        <g class="sq-actor">
+          <rect x="480" y="20" width="160" height="44" rx="10" />
+          <text x="560" y="47" text-anchor="middle">Google</text>
+        </g>
+
+        <text class="sq-lab" x="230" y="96" text-anchor="middle">1 GET /auth/google</text>
+        <line class="sq-msg" x1="124" y1="106" x2="335" y2="106" marker-end="url(#sqah)" />
+
+        <g class="sq-box">
+          <rect x="230" y="124" width="220" height="50" rx="8" />
+          <text x="340" y="144" text-anchor="middle">2 產生 state · nonce · verifier</text>
+          <text x="340" y="163" text-anchor="middle">challenge = SHA256(verifier)</text>
+        </g>
+
+        <text class="sq-lab" x="230" y="198" text-anchor="middle">3 302 導向 Google</text>
+        <line class="sq-msg" x1="336" y1="208" x2="125" y2="208" marker-end="url(#sqah)" />
+        <text class="sq-ck" x="230" y="227" text-anchor="middle">Set-Cookie: tp_oauth_tx</text>
+
+        <text class="sq-lab" x="352" y="256">4 帶 state · nonce · challenge</text>
+        <line class="sq-msg" x1="124" y1="266" x2="555" y2="266" marker-end="url(#sqah)" />
+
+        <g class="sq-box">
+          <rect x="480" y="284" width="160" height="50" rx="8" />
+          <text x="560" y="304" text-anchor="middle">5 使用者同意</text>
+          <text x="560" y="323" text-anchor="middle">記下 challenge</text>
+        </g>
+
+        <text class="sq-lab" x="352" y="358">6 302 回 callback（code、state）</text>
+        <line class="sq-msg" x1="556" y1="368" x2="125" y2="368" marker-end="url(#sqah)" />
+
+        <text class="sq-lab" x="230" y="400" text-anchor="middle">
+          7 GET /callback?code&amp;state
+        </text>
+        <line class="sq-msg" x1="124" y1="410" x2="335" y2="410" marker-end="url(#sqah)" />
+        <text class="sq-ck" x="230" y="429" text-anchor="middle">自動帶上 tp_oauth_tx</text>
+
+        <g class="sq-box chk">
+          <rect x="230" y="446" width="220" height="50" rx="8" />
+          <text x="340" y="466" text-anchor="middle">8 驗 cookie 簽章</text>
+          <text x="340" y="485" text-anchor="middle">state 和網址一致？（防 CSRF）</text>
+        </g>
+
+        <text class="sq-lab" x="450" y="520" text-anchor="middle">9 code + verifier + secret</text>
+        <line class="sq-msg" x1="344" y1="530" x2="555" y2="530" marker-end="url(#sqah)" />
+
+        <g class="sq-box chk">
+          <rect x="480" y="548" width="160" height="50" rx="8" />
+          <text x="560" y="568" text-anchor="middle">10 SHA256(verifier)</text>
+          <text x="560" y="587" text-anchor="middle">= challenge？</text>
+        </g>
+
+        <text class="sq-lab" x="450" y="622" text-anchor="middle">11 ID token + access token</text>
+        <line class="sq-msg" x1="556" y1="632" x2="345" y2="632" marker-end="url(#sqah)" />
+
+        <g class="sq-box chk">
+          <rect x="220" y="650" width="240" height="50" rx="8" />
+          <text x="340" y="670" text-anchor="middle">12 驗 ID token 簽章 · nonce</text>
+          <text x="340" y="689" text-anchor="middle">email_verified → upsert 使用者</text>
+        </g>
+
+        <text class="sq-lab" x="230" y="724" text-anchor="middle">
+          13 清 tp_oauth_tx · 302 回 app.
+        </text>
+        <line class="sq-msg" x1="336" y1="734" x2="125" y2="734" marker-end="url(#sqah)" />
+        <text class="sq-ck" x="230" y="753" text-anchor="middle">Set-Cookie: tp_session</text>
+
+        <g class="sq-box chk"><rect x="400" y="746" width="16" height="16" rx="4" /></g>
+        <text class="sq-leg" x="424" y="759">安全檢查點</text>
+        <text class="sq-ck" x="510" y="759">紅字</text>
+        <text class="sq-leg" x="540" y="759">= cookie 寫入或帶回</text>
+      </svg>
+    </section>
+    <aside class="panel" aria-label="登入時序說明">
+      <h2>Google 登入時序</h2>
+      <p class="kicker">OIDC Authorization Code Flow + PKCE。由上往下是發生順序。</p>
+      <ul class="list principles">
+        <li>
+          步驟 1–7 都經過瀏覽器轉手，state、challenge、code 會出現在網址上，所以需要檢查點 8 和 10。
+        </li>
+        <li>
+          只有 9–11 是 API 直接和 Google 連線；<code>verifier</code>、<code>client_secret</code> 和
+          token 只在這段出現。
+        </li>
+        <li>
+          <code>tp_oauth_tx</code> 只活在步驟 3 到 13 之間，之後由
+          <code>tp_session</code> 代表登入狀態。
+        </li>
+      </ul>
+      <h3>名詞</h3>
+      <ul class="list terms">
+        <li><b>state</b>：防 CSRF。導回時和 cookie 裡的比對，擋掉別人塞給你的 code。</li>
+        <li><b>nonce</b>：防重放。Google 寫進 ID token，API 確認和 cookie 裡的一致。</li>
+        <li>
+          <b>code_verifier / challenge</b>：PKCE。challenge 是 verifier 的 SHA-256，偷到 code 沒有
+          verifier 也換不到 token。
+        </li>
+        <li>
+          <b><code>tp_oauth_tx</code></b
+          >：登入途中的暫存 cookie，簽章、<code>path=/auth</code>、10 分鐘過期，存
+          state、nonce、verifier。
+        </li>
+        <li>
+          <b><code>tp_session</code></b
+          >：登入後的 session（HS256 JWT、httpOnly、SameSite=Lax、上層網域）。
+        </li>
+      </ul>
+      <h3>實作時要注意</h3>
+      <ul class="list warn">
+        <li>
+          <b><code>tp_oauth_tx</code> 要用 SameSite=Lax，不能用 Strict。</b>步驟 7 是從 Google
+          導回來的跨站導向，Strict 會讓瀏覽器不帶這個 cookie，state 永遠比對失敗。
+        </li>
+        <li>
+          <b>用完就清掉，失敗也要清。</b><code>tp_oauth_tx</code> 是一次性的；state 不符、換 token
+          失敗時也要清掉並直接拒絕，不要退回其他驗證方式。
+        </li>
+        <li>
+          <b>簽章不等於加密。</b>簽過名的 cookie 不能被竄改，但內容看得到。verifier
+          單獨外洩沒用（還要有 code），所以簽章就夠；要更保險可以改成加密。
+        </li>
+        <li>
+          <b>ID token 不只驗簽章。</b>還要檢查 <code>iss</code>（Google）、<code>aud</code>（自己的
+          client ID）、<code>exp</code>、<code>nonce</code> 和 <code>email_verified</code>。
+        </li>
+        <li>
+          <b>redirect_uri 要完全一致。</b>Google Console 登記的 callback 網址要和
+          <code>api./auth/google/callback</code> 一字不差，包含 https 與結尾斜線。
+        </li>
+        <li>
+          <b>登入後導回的網址要限制。</b>如果支援「登入後回到原本頁面」，目標只能是
+          <code>app.</code> 底下的路徑，避免被拿來做 open redirect。
+        </li>
+      </ul>
+      <h3>補充</h3>
+      <ul class="list extra">
+        <li>
+          <b>為什麼是 Authorization Code Flow：</b>Google 只回一次性的 code，token
+          由後端換，從不出現在瀏覽器網址。舊的 Implicit Flow 會把 token 直接放在網址
+          <code>#</code> 後面，已不建議使用。
+        </li>
+        <li>
+          <b>OIDC 和 OAuth 的差別：</b>OAuth 只管授權；要「登入」需要 OIDC 的
+          <code>openid</code> scope、ID token 和 nonce。
+        </li>
+        <li>
+          <b>有 secret 為什麼還要 PKCE：</b>API 是 confidential client，換 token 時同時送
+          <code>client_secret</code>（證明是 TrackPort）和 verifier（證明是同一次登入）。OAuth 2.1
+          建議所有 client 都用 PKCE。
+        </li>
+        <li>
+          <b>為什麼不用存 Redis：</b>登入途中還沒有 session，把 state、nonce、verifier 放進簽章
+          cookie，API 保持無狀態。
+        </li>
+        <li>
+          <b>YouTube 匯出：</b>同一套流程，匯出時再用 incremental authorization 追加 YouTube
+          scope，只開放給測試名單。
+        </li>
+        <li>
+          <b>Spotify 匯出：</b>也是 Authorization Code + PKCE，但只是 OAuth
+          授權（操作歌單），不是登入。
+        </li>
+      </ul>
+      <h3>在架構圖上看</h3>
+      <a class="flowlink gomap" href="#login"
+        ><b>逐步看「Google 登入」流程</b><span>切回架構圖，看請求經過哪些元件。</span></a
+      >
+      <div class="spacer"></div>
+    </aside>
+  </div>
+  <div class="db" id="db" role="tabpanel" hidden>
+    <section class="dbfig" id="dbfig" aria-label="資料表關聯圖"></section>
+    <aside class="panel" id="dbpanel" aria-live="polite"></aside>
+  </div>
+  <div class="doc" id="failures" role="tabpanel" hidden>
+    <section class="docfig" id="failfig" aria-label="錯誤分類與處理"></section>
+    <aside class="panel" id="failpanel"></aside>
+  </div>
+  <div class="doc" id="cost" role="tabpanel" hidden>
+    <section class="docfig" id="costfig" aria-label="成本防護層"></section>
+    <aside class="panel" id="costpanel"></aside>
+  </div>
+  <div class="doc" id="cache" role="tabpanel" hidden>
+    <section class="docfig" id="cachefig" aria-label="三層快取"></section>
+    <aside class="panel" id="cachepanel"></aside>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script>
+  {
+    const A = window.ARCH;
+    const $ = (s) => document.querySelector(s);
+    const esc = (s) =>
+      String(s).replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+      );
+    // Backtick spans in the data become <code>
+    const rich = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const nodes = Object.fromEntries(A.nodes.map((n) => [n.id, { w: 150, h: 56, ...n }]));
+    const edges = Object.fromEntries(A.edges.map((e) => [e.id, e]));
+    const flows = Object.fromEntries(A.flows.map((f) => [f.id, f]));
+    const bounds = A.zones.reduce(
+      (b, z) => ({ w: Math.max(b.w, z.x + z.w + 20), h: Math.max(b.h, z.y + z.h + 20) }),
+      { w: 0, h: 0 },
+    );
+
+    // ---- Geometry ----
+    // Point where the segment from the node centre toward p leaves the node's box
+    const clip = (n, p) => {
+      const dx = p[0] - n.x;
+      const dy = p[1] - n.y;
+      const t = Math.min(
+        (n.w / 2 + 4) / (Math.abs(dx) || 1e-9),
+        (n.h / 2 + 4) / (Math.abs(dy) || 1e-9),
+      );
+      return [n.x + dx * t, n.y + dy * t];
+    };
+    const geom = (e) => {
+      const a = nodes[e.from];
+      const b = nodes[e.to];
+      const via = e.via || [];
+      const pts = [clip(a, via[0] || [b.x, b.y]), ...via, clip(b, via.at(-1) || [a.x, a.y])];
+      let d = `M${pts[0][0]},${pts[0][1]}`;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const [p, q, r] = [pts[i - 1], pts[i], pts[i + 1]];
+        const l1 = Math.hypot(p[0] - q[0], p[1] - q[1]);
+        const l2 = Math.hypot(r[0] - q[0], r[1] - q[1]);
+        const rad = Math.min(12, l1 / 2, l2 / 2);
+        const s = [q[0] + ((p[0] - q[0]) / l1) * rad, q[1] + ((p[1] - q[1]) / l1) * rad];
+        const t = [q[0] + ((r[0] - q[0]) / l2) * rad, q[1] + ((r[1] - q[1]) / l2) * rad];
+        d += ` L${s[0]},${s[1]} Q${q[0]},${q[1]} ${t[0]},${t[1]}`;
+      }
+      d += ` L${pts.at(-1)[0]},${pts.at(-1)[1]}`;
+      // Label sits at the middle of the longest segment
+      let best = 0;
+      let mid = pts[0];
+      for (let i = 1; i < pts.length; i++) {
+        const len = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        if (len > best) {
+          best = len;
+          mid = [(pts[i][0] + pts[i - 1][0]) / 2, (pts[i][1] + pts[i - 1][1]) / 2];
+        }
+      }
+      return { d, mid };
+    };
+
+    // ---- Render the static map ----
+    const marker = (id, cls) =>
+      `<marker id="${id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9z" class="ah ${cls}"/></marker>`;
+    const zoneSvg = A.zones
+      .map(
+        (z) =>
+          `<rect class="zone${z.inner ? ' inner' : ''}" x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="${z.inner ? 10 : 16}"/>` +
+          `<text class="zlabel" x="${z.x + 14}" y="${z.y + 24}">${esc(z.label)}</text>`,
+      )
+      .join('');
+    const edgeSvg = A.edges
+      .map((e) => {
+        const g = geom(e);
+        e.mid = g.mid;
+        return `<g class="edge" data-edge="${esc(e.id)}"><path class="hit" d="${g.d}"/><path class="line" d="${g.d}" marker-end="url(#ah)"/><g class="elabel" transform="translate(${g.mid[0]},${g.mid[1]})"><rect rx="4"/><text text-anchor="middle" dy="4.5">${esc(e.label || '')}</text></g></g>`;
+      })
+      .join('');
+    const nodeSvg = Object.values(nodes)
+      .map(
+        (n) =>
+          `<g class="node" data-node="${esc(n.id)}" transform="translate(${n.x - n.w / 2},${n.y - n.h / 2})" role="button" tabindex="0" aria-label="${esc(n.label)}"><rect width="${n.w}" height="${n.h}" rx="10"/><text class="nt" x="${n.w / 2}" y="24" text-anchor="middle">${esc(n.label)}</text><text class="ns" x="${n.w / 2}" y="43" text-anchor="middle">${esc(n.sub || '')}</text></g>`,
+      )
+      .join('');
+    const svg = $('#map');
+    svg.innerHTML = `<defs>${marker('ah', '')}${marker('ahOn', 'on')}${marker('ahHot', 'hot')}</defs><g id="world">${zoneSvg}${edgeSvg}${nodeSvg}<g id="badges"></g><circle id="token" r="7" visibility="hidden"/></g>`;
+    const world = $('#world');
+    const edgeEl = Object.fromEntries(
+      [...svg.querySelectorAll('.edge')].map((el) => [el.dataset.edge, el]),
+    );
+    const nodeEl = Object.fromEntries(
+      [...svg.querySelectorAll('.node')].map((el) => [el.dataset.node, el]),
+    );
+    const firstNode = svg.querySelector('.node');
+    // Size label backgrounds to the rendered text
+    for (const t of svg.querySelectorAll('.elabel text')) {
+      const g = t.parentNode;
+      g.style.display = 'inline';
+      const w = t.getComputedTextLength() + 12;
+      g.style.display = '';
+      t.previousSibling.setAttribute('x', -w / 2);
+      t.previousSibling.setAttribute('y', -10);
+      t.previousSibling.setAttribute('width', w);
+      t.previousSibling.setAttribute('height', 20);
+    }
+
+    // ---- Pan & zoom ----
+    const stage = $('#stage');
+    let k = 1;
+    let tx = 0;
+    let ty = 0;
+    const setT = (anim) => {
+      world.classList.toggle('anim', !!anim);
+      world.style.transform = `translate(${tx}px,${ty}px) scale(${k})`;
+    };
+    const fit = (anim) => {
+      const W = stage.clientWidth;
+      const H = stage.clientHeight;
+      k = Math.min(W / bounds.w, H / bounds.h) * 0.97;
+      tx = (W - bounds.w * k) / 2;
+      ty = (H - bounds.h * k) / 2;
+      setT(anim);
+    };
+    const zoomAt = (f, cx, cy, anim) => {
+      const nk = Math.max(0.25, Math.min(4, k * f));
+      tx = cx - ((cx - tx) * nk) / k;
+      ty = cy - ((cy - ty) * nk) / k;
+      k = nk;
+      setT(anim);
+    };
+    stage.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const r = stage.getBoundingClientRect();
+        zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+      },
+      { passive: false },
+    );
+    const pts = new Map();
+    let moved = 0;
+    let downNode = null;
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.tools')) return;
+      downNode = e.target.closest('[data-node]')?.dataset.node ?? null;
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) moved = 0;
+      stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      const prev = pts.get(e.pointerId);
+      if (pts.size === 1) {
+        const dx = e.clientX - prev[0];
+        const dy = e.clientY - prev[1];
+        moved += Math.abs(dx) + Math.abs(dy);
+        tx += dx;
+        ty += dy;
+        pts.set(e.pointerId, [e.clientX, e.clientY]);
+        setT();
+      } else if (pts.size === 2) {
+        const other = [...pts.entries()].find(([id]) => id !== e.pointerId)[1];
+        const d0 = Math.hypot(prev[0] - other[0], prev[1] - other[1]);
+        const d1 = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
+        const r = stage.getBoundingClientRect();
+        moved += 10;
+        pts.set(e.pointerId, [e.clientX, e.clientY]);
+        if (d0 > 0)
+          zoomAt(d1 / d0, (e.clientX + other[0]) / 2 - r.left, (e.clientY + other[1]) / 2 - r.top);
+      }
+    });
+    const release = (e) => {
+      if (!pts.delete(e.pointerId)) return;
+      if (pts.size === 0 && moved < 6 && downNode) openNode(downNode);
+    };
+    stage.addEventListener('pointerup', release);
+    stage.addEventListener('pointercancel', release);
+    svg.addEventListener('keydown', (e) => {
+      const id = e.target.closest?.('[data-node]')?.dataset.node;
+      if (id && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        openNode(id);
+      }
+    });
+    $('#zin').onclick = () => zoomAt(1.3, stage.clientWidth / 2, stage.clientHeight / 2, true);
+    $('#zout').onclick = () => zoomAt(1 / 1.3, stage.clientWidth / 2, stage.clientHeight / 2, true);
+    $('#zfit').onclick = () => fit(true);
+    const stageObserver = new ResizeObserver(() => fit());
+    stageObserver.observe(stage);
+
+    // Pan so a world-space box is on screen when it has drifted out of view
+    const reveal = (box) => {
+      const W = stage.clientWidth;
+      const H = stage.clientHeight;
+      const x0 = box.x * k + tx;
+      const y0 = box.y * k + ty;
+      const x1 = (box.x + box.width) * k + tx;
+      const y1 = (box.y + box.height) * k + ty;
+      if (x0 >= 0 && y0 >= 0 && x1 <= W && y1 <= H) return;
+      tx = W / 2 - (box.x + box.width / 2) * k;
+      ty = H / 2 - (box.y + box.height / 2) * k;
+      setT(true);
+    };
+
+    // ---- State ----
+    const state = { flow: null, step: 0, node: null };
+    const stepTitle = (s) => {
+      if (s.node) return nodes[s.node].label;
+      const e = edges[s.edge];
+      const [a, b] = s.reverse ? [e.to, e.from] : [e.from, e.to];
+      return `${nodes[a].label} → ${nodes[b].label}`;
+    };
+    const touches = (f, id) =>
+      f.steps.some(
+        (s) => s.node === id || (s.edge && [edges[s.edge].from, edges[s.edge].to].includes(id)),
+      );
+
+    function paint() {
+      const f = state.flow && flows[state.flow];
+      const cur = f?.steps[state.step];
+      const flowEdges = new Set(f ? f.steps.filter((s) => s.edge).map((s) => s.edge) : []);
+      const flowNodes = new Set();
+      f?.steps.forEach((s) => {
+        if (s.node) flowNodes.add(s.node);
+        if (s.edge) flowNodes.add(edges[s.edge].from).add(edges[s.edge].to);
+      });
+      const hotNodes = new Set();
+      if (cur?.node) hotNodes.add(cur.node);
+      if (cur?.edge) hotNodes.add(edges[cur.edge].from).add(edges[cur.edge].to);
+
+      for (const [id, el] of Object.entries(edgeEl)) {
+        const e = edges[id];
+        const on = flowEdges.has(id);
+        const hot = cur?.edge === id;
+        const near = !f && state.node && (e.from === state.node || e.to === state.node);
+        el.classList.toggle('on', on);
+        el.classList.toggle('hot', hot);
+        el.classList.toggle('near', !!near);
+        el.classList.toggle('dim', (!!f && !on) || (!!state.node && !f && !near));
+        const line = el.querySelector('.line');
+        const m = hot ? 'ahHot' : on || near ? 'ahOn' : 'ah';
+        const back = hot && cur.reverse;
+        line.setAttribute('marker-end', back ? '' : `url(#${m})`);
+        line.setAttribute('marker-start', back ? `url(#${m})` : '');
+        // Lift highlighted edges above the others but keep them under the nodes
+        if (on || near) world.insertBefore(el, firstNode);
+      }
+      for (const [id, el] of Object.entries(nodeEl)) {
+        el.classList.toggle('hot', hotNodes.has(id));
+        el.classList.toggle('sel', state.node === id);
+        const related =
+          state.node === id ||
+          A.edges.some(
+            (e) => (e.from === state.node && e.to === id) || (e.to === state.node && e.from === id),
+          );
+        el.classList.toggle('dim', f ? !flowNodes.has(id) : !!state.node && !related);
+      }
+
+      // Step number badges; one edge used by several steps gets e.g. "1·4·7"
+      const nums = {};
+      f?.steps.forEach((s, i) => {
+        const key = s.edge || `node:${s.node}`;
+        (nums[key] ||= []).push(i + 1);
+      });
+      $('#badges').innerHTML = Object.entries(nums)
+        .map(([key, list]) => {
+          const isNode = key.startsWith('node:');
+          const p = isNode
+            ? [nodes[key.slice(5)].x + nodes[key.slice(5)].w / 2, nodes[key.slice(5)].y - 28]
+            : edges[key].mid;
+          const hot = list.includes(state.step + 1);
+          const label = list.join('·');
+          const r = label.length > 1 ? 6 + label.length * 3.6 : 11;
+          const y = isNode ? p[1] : p[1] - 22;
+          return `<g class="badge${hot ? ' hot' : ''}" transform="translate(${p[0]},${y})"><rect x="${-r}" y="-11" width="${r * 2}" height="22" rx="11"/><text text-anchor="middle" dy="4">${label}</text></g>`;
+        })
+        .join('');
+
+      // Bring the current step into view
+      if (cur?.edge) reveal(edgeEl[cur.edge].querySelector('.line').getBBox());
+      else if (cur?.node) {
+        const n = nodes[cur.node];
+        reveal({ x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h });
+      }
+    }
+
+    function renderPanel() {
+      const panel = $('#panel');
+      const f = state.flow && flows[state.flow];
+      if (state.node) {
+        const n = nodes[state.node];
+        const rel = A.flows.filter((fl) => touches(fl, n.id));
+        panel.innerHTML = `
+          <button class="back" data-act="close">← ${f ? `回到「${esc(f.name)}」` : '回到總覽'}</button>
+          <h2>${esc(n.label)}</h2><p class="kicker">${esc(n.sub || '')}</p>
+          ${n.notes.map((p) => `<p>${rich(p)}</p>`).join('')}
+          <h3>對應檔案</h3>
+          <ul class="list files">${n.files.map((p) => `<li><code>${esc(p)}</code></li>`).join('')}</ul>
+          ${rel.length ? `<h3>經過這裡的流程</h3><div class="tags">${rel.map((fl) => `<button class="chip" data-flow="${esc(fl.id)}">${esc(fl.name)}</button>`).join('')}</div>` : ''}
+          <div class="spacer"></div>`;
+      } else if (f) {
+        const last = f.steps.length - 1;
+        panel.innerHTML = `
+          <h2>${esc(f.name)}</h2><p class="kicker">${rich(f.summary)}</p>
+          <ol class="list steps">${f.steps
+            .map(
+              (s, i) =>
+                `<li><button class="step" data-step="${i}" ${i === state.step ? 'aria-current="step"' : ''}><span class="n">${i + 1}</span><span><span class="t">${esc(stepTitle(s))}</span><span class="d">${rich(s.note)}</span></span></button></li>`,
+            )
+            .join('')}</ol>
+          <div class="nav"><button data-act="prev" ${state.step === 0 ? 'disabled' : ''}>上一步</button><button class="primary" data-act="next" ${state.step === last ? 'disabled' : ''}>下一步 ${state.step + 1}/${f.steps.length}</button></div>`;
+        panel.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
+      } else {
+        panel.innerHTML = `
+          <h2>總覽</h2><p class="kicker">選一條流程逐步看資料怎麼走，或點圖上任一元件看它的職責與對應檔案。</p>
+          <ul class="list principles">${A.principles.map((p) => `<li>${rich(p)}</li>`).join('')}</ul>
+          <h3>資料流程</h3>
+          <ul class="list">${A.flows.map((fl) => `<li><button class="flowlink" data-flow="${esc(fl.id)}"><b>${esc(fl.name)}</b><span>${rich(fl.summary)}</span></button></li>`).join('')}</ul>
+          <div class="spacer"></div>`;
+      }
+    }
+
+    function renderChips() {
+      $('#chips').innerHTML = [{ id: '', name: '總覽' }, ...A.flows]
+        .map(
+          (fl) =>
+            `<button class="chip" data-flow="${esc(fl.id)}" aria-pressed="${(state.flow || '') === fl.id}">${esc(fl.name)}</button>`,
+        )
+        .join('');
+    }
+
+    function update() {
+      renderChips();
+      renderPanel();
+      paint();
+      placeToken(performance.now());
+    }
+    function openFlow(id, step = 0) {
+      state.flow = flows[id] ? id : null;
+      state.step = step;
+      state.node = null;
+      const h = state.flow ? `#${state.flow}` : '';
+      if (location.hash !== h)
+        history.replaceState(null, '', h || location.pathname + location.search);
+      update();
+    }
+    function openNode(id) {
+      state.node = id;
+      update();
+    }
+    const go = (d) => {
+      const f = flows[state.flow];
+      if (!f) return;
+      state.step = Math.max(0, Math.min(f.steps.length - 1, state.step + d));
+      update();
+    };
+
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-flow],[data-step],[data-act]');
+      if (!t) return;
+      if (t.dataset.flow !== undefined) openFlow(t.dataset.flow);
+      else if (t.dataset.step) {
+        state.step = +t.dataset.step;
+        update();
+      } else if (t.dataset.act === 'prev') go(-1);
+      else if (t.dataset.act === 'next') go(1);
+      else if (t.dataset.act === 'close') {
+        state.node = null;
+        update();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (document.body.dataset.view !== 'map') {
+        if (e.key === 'Escape' && dbState.table) {
+          dbState.table = null;
+          renderDb();
+        }
+        return;
+      }
+      if (e.key === 'ArrowRight') go(1);
+      else if (e.key === 'ArrowLeft') go(-1);
+      else if (e.key === 'Escape' && state.node) {
+        state.node = null;
+        update();
+      } else if (e.key === 'Escape') openFlow('');
+    });
+    // ---- Database tab: ER diagram rendered from A.db ----
+    const DB = A.db;
+    const TW = 240;
+    const HEAD = 36;
+    const ROW = 24;
+    const tables = Object.fromEntries(DB.tables.map((t) => [t.id, t]));
+    const groupLabel = Object.fromEntries(DB.groups.map((g) => [g.id, g.label]));
+    const tH = (t) => HEAD + t.columns.length * ROW;
+    const tableOf = (ref) => ref.split('.')[0];
+    const colY = (ref) => {
+      const [tid, col] = ref.split('.');
+      const t = tables[tid];
+      return t.y + HEAD + t.columns.findIndex((c) => c.name === col) * ROW + ROW / 2;
+    };
+    // Orthogonal route: leave the child row, run along the lane, enter the parent row
+    const relGeom = (r) => {
+      const a = tables[tableOf(r.from)];
+      const b = tables[tableOf(r.to)];
+      const side = (t) => (r.lane < t.x ? t.x : t.x + TW);
+      const sx = side(a);
+      const sy = colY(r.from);
+      const ex = side(b);
+      const ey = colY(r.to);
+      const d1 = Math.sign(r.lane - sx);
+      const d2 = Math.sign(ex - r.lane);
+      const dv = Math.sign(ey - sy) || 1;
+      const ra = Math.min(8, Math.abs(ey - sy) / 2);
+      const d = `M${sx},${sy} H${r.lane - d1 * ra} Q${r.lane},${sy} ${r.lane},${sy + dv * ra} V${ey - dv * ra} Q${r.lane},${ey} ${r.lane + d2 * ra},${ey} H${ex}`;
+      // Crow's foot on the "many" end, a bar on the "one" end
+      const foot = r.logical
+        ? ''
+        : `M${sx + d1 * 12},${sy} L${sx},${sy - 6} M${sx + d1 * 12},${sy} L${sx},${sy + 6} M${ex - d2 * 8},${ey - 6} V${ey + 6}`;
+      return { d, foot };
+    };
+    const dbW =
+      Math.max(...DB.tables.map((t) => t.x + TW), ...DB.relations.map((r) => r.lane)) + 24;
+    const dbH = Math.max(...DB.tables.map((t) => t.y + tH(t))) + 24;
+    const groupSvg = DB.groups
+      .map((g) => {
+        const ts = DB.tables.filter((t) => t.group === g.id);
+        const x0 = Math.min(...ts.map((t) => t.x)) - 12;
+        const y0 = Math.min(...ts.map((t) => t.y)) - 40;
+        const x1 = Math.max(...ts.map((t) => t.x + TW)) + 12;
+        const y1 = Math.max(...ts.map((t) => t.y + tH(t))) + 12;
+        return `<g class="dbg"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="14"/><text class="zlabel" x="${x0 + 14}" y="${y0 + 24}">${esc(g.label)}</text></g>`;
+      })
+      .join('');
+    const relSvg = DB.relations
+      .map((r, i) => {
+        const g = relGeom(r);
+        const lab = r.labelAt
+          ? `<text x="${r.labelAt[0]}" y="${r.labelAt[1]}" text-anchor="middle">${esc(r.label)}</text>`
+          : '';
+        return `<g class="rel${r.logical ? ' logical' : ''}" data-rel="${i}"><path class="rp" d="${g.d}"/><path d="${g.foot}"/>${lab}</g>`;
+      })
+      .join('');
+    const tableSvg = DB.tables
+      .map((t) => {
+        const rows = t.columns
+          .map(
+            (c, i) =>
+              `<g transform="translate(0,${HEAD + i * ROW})">${i ? `<line class="tr" x1="0" x2="${TW}"/>` : ''}<text class="tk ${c.key || ''}" x="10" y="16">${c.key ? c.key.toUpperCase() : ''}</text><text class="tc" x="38" y="16">${esc(c.name)}</text><text class="tt" x="${TW - 10}" y="16" text-anchor="end">${esc(c.type)}</text></g>`,
+          )
+          .join('');
+        return `<g class="tbl" data-table="${esc(t.id)}" transform="translate(${t.x},${t.y})" role="button" tabindex="0" aria-label="${esc(t.id)}"><rect class="tb" width="${TW}" height="${tH(t)}" rx="8"/><path class="th" d="M0,8 a8,8 0 0 1 8,-8 H${TW - 8} a8,8 0 0 1 8,8 V${HEAD} H0 Z"/><text class="tn" x="12" y="23">${esc(t.id)}</text>${rows}</g>`;
+      })
+      .join('');
+    $('#dbfig').innerHTML =
+      `<svg width="${dbW}" height="${dbH}" viewBox="0 0 ${dbW} ${dbH}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="資料表關聯圖">${groupSvg}${relSvg}${tableSvg}</svg>`;
+
+    const dbState = { table: null };
+    const relText = (r) =>
+      `<code>${esc(r.from)}</code> → <code>${esc(r.to)}</code>${r.logical ? `（${esc(r.label)}）` : `（ON DELETE ${r.onDelete === 'set null' ? 'SET NULL' : 'CASCADE'}）`}`;
+    function renderDb() {
+      const sel = dbState.table;
+      const rels = DB.relations.filter(
+        (r) => sel && [tableOf(r.from), tableOf(r.to)].includes(sel),
+      );
+      const near = new Set(rels.flatMap((r) => [tableOf(r.from), tableOf(r.to)]));
+      for (const el of document.querySelectorAll('#dbfig .tbl')) {
+        el.classList.toggle('sel', el.dataset.table === sel);
+        el.classList.toggle(
+          'dim',
+          !!sel && !near.has(el.dataset.table) && el.dataset.table !== sel,
+        );
+      }
+      for (const el of document.querySelectorAll('#dbfig .rel')) {
+        const on = rels.includes(DB.relations[+el.dataset.rel]);
+        el.classList.toggle('on', on);
+        el.classList.toggle('dim', !!sel && !on);
+      }
+      const panel = $('#dbpanel');
+      if (sel) {
+        const t = tables[sel];
+        panel.innerHTML = `
+          <button class="back" data-dbback>← 回到資料表總覽</button>
+          <h2><code>${esc(t.id)}</code></h2><p class="kicker">${esc(groupLabel[t.group])} · ${rich(t.desc)}</p>
+          <h3>設計重點</h3>${t.notes.map((p) => `<p>${rich(p)}</p>`).join('')}
+          <h3>欄位</h3>
+          <ul class="list cols">${t.columns
+            .map(
+              (c) =>
+                `<li><span class="crow"><code>${esc(c.name)}</code><span class="ty">${esc(c.type)}</span>${c.key ? `<span class="key ${c.key}">${c.key.toUpperCase()}</span>` : ''}</span>${c.note ? `<span class="d">${rich(c.note)}</span>` : ''}</li>`,
+            )
+            .join('')}</ul>
+          ${rels.length ? `<h3>關聯</h3><ul class="list terms">${rels.map((r) => `<li>${relText(r)}</li>`).join('')}</ul>` : ''}
+          <h3>相關的表</h3><div class="tags">${[...near]
+            .filter((id) => id !== sel)
+            .map((id) => `<button class="chip" data-table="${esc(id)}">${esc(id)}</button>`)
+            .join('')}</div>
+          <h3>對應檔案</h3><ul class="list files"><li><code>packages/db/src/schema.ts</code></li></ul>
+          <div class="spacer"></div>`;
+        panel.scrollTop = 0;
+      } else {
+        const st = DB.enums.find((e) => e.name === 'job_status');
+        panel.innerHTML = `
+          <h2>資料表</h2><p class="kicker">${rich(DB.summary)}</p>
+          <ul class="list principles">${DB.principles.map((p) => `<li>${rich(p)}</li>`).join('')}</ul>
+          <h3>任務狀態機</h3>
+          <div class="chain">${st.values.map((v) => `<code class="${v === 'done' || v === 'failed' ? 'end' : ''}">${esc(v)}</code>`).join('<span>→</span>')}</div>
+          <h3>列舉型別</h3>
+          <ul class="list terms">${DB.enums.map((e) => `<li><b><code>${esc(e.name)}</code></b>：${e.values.map(esc).join(' · ')}<br>${rich(e.note)}</li>`).join('')}</ul>
+          <h3>依用途分組</h3>
+          ${DB.groups
+            .map(
+              (g) =>
+                `<p><b>${esc(g.label)}</b></p><div class="tags" style="margin:-6px 0 12px">${DB.tables
+                  .filter((t) => t.group === g.id)
+                  .map(
+                    (t) => `<button class="chip" data-table="${esc(t.id)}">${esc(t.id)}</button>`,
+                  )
+                  .join('')}</div>`,
+            )
+            .join('')}
+          <h3>圖例</h3>
+          <ul class="list terms"><li><b>PK</b> 主鍵、<b>FK</b> 外鍵、<b>UQ</b> 唯一；型別後面的 <code>?</code> 代表可以是空值。</li><li>實線的叉狀端是「多」、短橫線端是「一」；虛線是程式維護的邏輯關聯，不是資料庫外鍵。</li></ul>
+          <div class="spacer"></div>`;
+      }
+    }
+    const pickTable = (e) => {
+      if (e.target.closest('[data-dbback]')) {
+        dbState.table = null;
+        renderDb();
+        return;
+      }
+      const t = e.target.closest('[data-table]');
+      if (!t) return;
+      dbState.table =
+        dbState.table === t.dataset.table && t.closest('#dbfig') ? null : t.dataset.table;
+      renderDb();
+    };
+    $('#dbfig').addEventListener('click', pickTable);
+    $('#dbpanel').addEventListener('click', pickTable);
+    $('#dbfig').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        pickTable(e);
+      }
+    });
+    renderDb();
+
+    // ---- Failures / cost / cache tabs, rendered from A.reliability, A.costGuard, A.caching ----
+    const fileChips = (files) =>
+      files?.length
+        ? `<div class="srcs">${files.map((f) => `<code>${esc(f)}</code>`).join('')}</div>`
+        : '';
+    const bullets = (items) => items.map((x) => `<li>${rich(x)}</li>`).join('');
+
+    function renderFailures() {
+      const R = A.reliability;
+      $('#failfig').innerHTML = `
+        <h2>錯誤怎麼分類、怎麼收尾</h2><p class="lead">${rich(R.summary)}</p>
+        <div class="origin">外部呼叫或檢查失敗</div><div class="arrow">↓</div>
+        <div class="cols3">${R.lanes
+          .map(
+            (l) => `<article class="card lane ${esc(l.tone)}">
+              <h3>${esc(l.label)}</h3>
+              <ul class="ex">${bullets(l.examples)}</ul>
+              <ol class="flow">${bullets(l.steps)}</ol>
+              <div class="outcome"><span>${esc(l.outcome)}</span><span class="pill ${l.refund ? 'yes' : 'no'}">${l.refund ? '退還次數' : '不退還'}</span></div>
+            </article>`,
+          )
+          .join('')}</div>
+        <div class="arrow">↓</div>
+        <article class="card finish"><h3>${rich(R.finish.title)}</h3><ol class="flow">${bullets(R.finish.steps)}</ol>${fileChips(R.finish.files)}</article>`;
+      $('#failpanel').innerHTML = `
+        <h2>冪等與接續</h2><p class="kicker">重試要安全，前提是每一步都能重做而不出事。</p>
+        <ul class="list terms">${R.guarantees
+          .map((g) => `<li><b>${esc(g.title)}</b>：${rich(g.how)}${fileChips([g.file])}</li>`)
+          .join('')}</ul>
+        <h3>各類錯誤的實作位置</h3>
+        <ul class="list terms">${R.lanes.map((l) => `<li><b>${esc(l.label)}</b>${fileChips(l.files)}</li>`).join('')}</ul>
+        <div class="spacer"></div>`;
+    }
+
+    function renderCost() {
+      const C = A.costGuard;
+      $('#costfig').innerHTML = `
+        <h2>五層成本防護，由外到內</h2><p class="lead">${rich(C.summary)}</p>
+        <div class="layers">${C.layers
+          .map(
+            (l, i) => `<article class="card layer" style="--i:${i}">
+              <span class="num">${i + 1}</span>
+              <div><h3>${esc(l.name)}</h3><p class="rule">${rich(l.rule)}</p>
+                <dl class="facts">
+                  <div><dt>在哪裡擋</dt><dd>${rich(l.where)}</dd></div>
+                  <div><dt>超過時</dt><dd>${rich(l.response)}</dd></div>
+                  <div><dt>擋住什麼</dt><dd>${rich(l.blocks)}</dd></div>
+                </dl>${fileChips(l.files)}</div>
+            </article>`,
+          )
+          .join('')}</div>`;
+      $('#costpanel').innerHTML = `
+        <h2>實際花多少</h2><p class="kicker">Claude Haiku 5.5 解析一張歌單的成本。</p>
+        <div class="stats">${C.measured
+          .map(
+            (m) =>
+              `<div class="card stat" style="padding:12px 14px"><span>${esc(m.label)}</span><b>${esc(m.value)}</b><span>${esc(m.detail)}</span></div>`,
+          )
+          .join('')}</div>
+        <h3>說明</h3><ul class="list terms">${bullets(C.notes)}</ul>
+        <div class="spacer"></div>`;
+    }
+
+    function renderCache() {
+      const K = A.caching;
+      const n = K.layers.length;
+      $('#cachefig').innerHTML = `
+        <h2>每首歌依序查三層，命中就停</h2><p class="lead">${rich(K.summary)}</p>
+        <div class="origin">一首待比對的歌</div><div class="arrow">↓</div>
+        <div class="cols3">${K.layers
+          .map(
+            (l, i) => `<article class="card pipe">
+              <h3>第 ${i + 1} 層 · ${esc(l.name)}</h3>
+              <dl class="facts">
+                <div><dt>比對方式</dt><dd>${rich(l.match)}</dd></div>
+                <div><dt>存放位置</dt><dd>${rich(l.store)}</dd></div>
+                <div><dt>省下什麼</dt><dd>${rich(l.saves)}</dd></div>
+                <div><dt>不用在哪裡</dt><dd>${rich(l.notFor)}</dd></div>
+              </dl>
+              ${fileChips(l.files).replace('class="srcs"', 'class="srcs" style="padding:0 14px 12px"')}
+              <p class="miss">${i < n - 1 ? '未命中 → 下一層' : '前綴不同 → 完整計費'}</p>
+            </article>`,
+          )
+          .join('')}</div>
+        <div class="card tail">三層都沒省下的部分才真的花錢：呼叫 YouTube 搜尋與 Claude。確定的結果寫回曲目對應表，下次同一首歌在第 1 層就結束。</div>`;
+      $('#cachepanel').innerHTML = `
+        <h2>Semantic cache 的細節</h2><p class="kicker">語意快取最怕「看起來像、其實不是」，這些規則用來防誤命中。</p>
+        <ul class="list terms">${K.rules.map((r) => `<li><b>${esc(r.title)}</b>：${rich(r.how)}</li>`).join('')}</ul>
+        <div class="spacer"></div>`;
+    }
+    renderFailures();
+    renderCost();
+    renderCache();
+
+    // ---- Tabs: view name -> hash. The architecture map owns every other hash (flow ids) ----
+    const VIEWS = {
+      map: '',
+      seq: 'login-sequence',
+      db: 'database',
+      failures: 'failures',
+      cost: 'cost',
+      cache: 'cache',
+    };
+    const PANELS = {
+      map: 'main',
+      seq: 'seq',
+      db: 'db',
+      failures: 'failures',
+      cost: 'cost',
+      cache: 'cache',
+    };
+    function setView(v) {
+      document.body.dataset.view = v;
+      for (const [view, id] of Object.entries(PANELS)) $(`#${id}`).hidden = view !== v;
+      for (const t of document.querySelectorAll('.tab'))
+        t.setAttribute('aria-selected', String(t.dataset.view === v));
+    }
+    function route() {
+      const h = location.hash.slice(1);
+      const view = Object.keys(VIEWS).find((k) => k !== 'map' && VIEWS[k] === h);
+      if (view) setView(view);
+      else {
+        setView('map');
+        openFlow(h);
+      }
+    }
+    $('#tabs').addEventListener('click', (e) => {
+      const t = e.target.closest('[data-view]');
+      if (!t) return;
+      const h = VIEWS[t.dataset.view] ? `#${VIEWS[t.dataset.view]}` : '';
+      history.replaceState(null, '', h || location.pathname + location.search);
+      route();
+    });
+    addEventListener('hashchange', route);
+
+    // ---- Token travelling along the current step ----
+    function placeToken(now) {
+      const tok = $('#token');
+      const cur = state.flow && flows[state.flow].steps[state.step];
+      tok.setAttribute('visibility', cur?.edge ? 'visible' : 'hidden');
+      if (!cur?.edge) return;
+      const path = edgeEl[cur.edge].querySelector('.line');
+      let t = reduceMotion ? 0.55 : (now % 1800) / 1800;
+      if (cur.reverse) t = 1 - t;
+      const p = path.getPointAtLength(path.getTotalLength() * t);
+      tok.setAttribute('cx', p.x);
+      tok.setAttribute('cy', p.y);
+    }
+    const tick = (now) => {
+      placeToken(now);
+      requestAnimationFrame(tick);
+    };
+
+    $('#title').textContent = A.title;
+    document.title = A.title;
+    $('#summary').textContent = A.summary;
+    fit();
+    route();
+    if (!reduceMotion) requestAnimationFrame(tick);
+  }
+</script>

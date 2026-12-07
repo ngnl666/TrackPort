@@ -14,6 +14,7 @@
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
     "format": "prettier --write .",
+    "docs:check": "node docs/architecture/check.mjs",
     "db:generate": "pnpm --filter @trackport/db generate",
     "db:migrate": "pnpm --filter @trackport/db migrate",
     "infra:up": "docker compose -f infra/compose.yml up -d postgres redis",
