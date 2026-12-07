@@ -1,4 +1,4 @@
-import { MeResponse, UsageResponse } from '@trackport/contracts';
+import { JobResponse, MeResponse, UsageResponse } from '@trackport/contracts';
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -26,3 +26,22 @@ export async function fetchSession(
     usage: UsageResponse.parse(await usageRes.json()),
   };
 }
+
+/** BFF read of GET /jobs/:id; the API answers 404 for jobs that belong to someone else */
+export async function fetchJob(
+  cookieHeader: string,
+  jobId: string,
+): Promise<JobResponse | 'unauthorized' | 'not_found'> {
+  if (!cookieHeader) return 'unauthorized';
+  const res = await fetch(`${API_URL}/jobs/${encodeURIComponent(jobId)}`, {
+    headers: { cookie: cookieHeader },
+    cache: 'no-store',
+  });
+  if (res.status === 401) return 'unauthorized';
+  if (res.status === 404) return 'not_found';
+  if (!res.ok) throw new Error(`API error: /jobs/${jobId} ${res.status}`);
+  return JobResponse.parse(await res.json());
+}
+
+/** The browser downloads the CSV straight from the API; the session cookie goes along */
+export const csvUrl = (jobId: string) => `${API_URL}/jobs/${jobId}/export/csv`;

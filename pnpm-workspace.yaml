@@ -6,6 +6,8 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
   esbuild: true
+  # Optional native msgpack speed-up for BullMQ; the pure-JS fallback is fine
+  msgpackr-extract: false
 
 minimumReleaseAgeExclude:
   - postgres@4.2.0

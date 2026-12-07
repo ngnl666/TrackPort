@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { fetchSession, loginUrl } from '@/lib/api';
+import { CreateJobForm } from './create-job-form';
 import { LogoutButton } from './logout-button';
 
 const LOGIN_MESSAGES: Record<string, string> = {
@@ -79,6 +80,7 @@ async function Account() {
             ? `本月剩 ${usage.remaining} 次（共 ${usage.limit} 次）`
             : `本月額度已用完，${resetDate}重置`}
       </p>
+      <CreateJobForm disabled={usage.remaining === 0} />
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { Module, type DynamicModule } from '@nestjs/common';
-import { WorkerModule } from '@trackport/worker';
+import { PipelineModule, WorkerModule } from '@trackport/worker';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
 import { ConfigModule } from './config/config.module.js';
@@ -8,6 +8,7 @@ import { EventsModule } from './events/events.module.js';
 import { HealthModule } from './health/health.module.js';
 import { DbModule } from './infra/db.module.js';
 import { RedisModule } from './infra/redis.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
 import { MeModule } from './me/me.module.js';
 
 /**
@@ -35,8 +36,16 @@ export class AppModule {
         }),
         DbModule,
         RedisModule,
+        PipelineModule.forRoot({
+          redisUrl: env.REDIS_URL,
+          anthropicApiKey: env.ANTHROPIC_API_KEY,
+          youtubeApiKey: env.YOUTUBE_API_KEY,
+          claudeDailyBudgetUsd: env.CLAUDE_DAILY_BUDGET_USD,
+          concurrency: env.WORKER_CONCURRENCY,
+          queuePrefix: env.QUEUE_PREFIX,
+        }),
         HealthModule,
-        ...(servesApi ? [AuthModule, MeModule, EventsModule] : []),
+        ...(servesApi ? [AuthModule, MeModule, EventsModule, JobsModule] : []),
         ...(runsWorker ? [WorkerModule] : []),
       ],
     };

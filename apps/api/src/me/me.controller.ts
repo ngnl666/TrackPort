@@ -1,12 +1,11 @@
 import { Controller, Get, Inject, UnauthorizedException, UseGuards } from '@nestjs/common';
-import type { MeResponse, UsageResponse } from '@trackport/contracts';
+import { quotaPeriod, type MeResponse, type UsageResponse } from '@trackport/contracts';
 import { usageCounters, type Database } from '@trackport/db';
 import { and, eq } from 'drizzle-orm';
 import { CurrentSession, SessionGuard } from '../auth/session.guard.js';
 import type { Session } from '../auth/session.service.js';
 import { UsersService } from '../auth/users.service.js';
 import { DB } from '../infra/tokens.js';
-import { quotaPeriod } from './period.js';
 
 @Controller('me')
 @UseGuards(SessionGuard)

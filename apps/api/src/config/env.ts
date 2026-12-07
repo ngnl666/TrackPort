@@ -40,6 +40,17 @@ export const EnvSchema = z.object({
 
   /** Comma-separated Google subs; matching users become admin on login */
   ADMIN_GOOGLE_SUBS: csv,
+
+  /** Claude API key for parsing. Unset: jobs fail with parser_not_configured and are refunded */
+  ANTHROPIC_API_KEY: z.string().optional(),
+  /** YouTube Data API key (Google Cloud Console → APIs & Services → Credentials → API key) */
+  YOUTUBE_API_KEY: z.string().optional(),
+  /** Site-wide Claude spend per Taipei day; non-admin AI work stops once reached */
+  CLAUDE_DAILY_BUDGET_USD: z.coerce.number().positive().default(1),
+  /** Conversion jobs processed in parallel by this process */
+  WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
+  /** BullMQ key prefix; the e2e tests set their own so a running dev server never takes their jobs */
+  QUEUE_PREFIX: z.string().min(1).default('bull'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

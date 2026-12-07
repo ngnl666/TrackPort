@@ -1,0 +1,23 @@
+/**
+ * What the worker needs from the environment. The api validates the env and passes this in
+ * through WorkerModule.forRoot, so the worker package never reads process.env itself.
+ */
+export interface WorkerConfig {
+  redisUrl: string;
+  /** Unset: parsing fails the job with parser_not_configured (and refunds the quota) */
+  anthropicApiKey?: string;
+  /** Unset: matching fails the job with youtube_not_configured (and refunds the quota) */
+  youtubeApiKey?: string;
+  /** Site-wide Claude spend per Taipei day; non-admin AI work stops once it is reached */
+  claudeDailyBudgetUsd: number;
+  /** Parallel conversion jobs in this process */
+  concurrency: number;
+  /** BullMQ key prefix; tests use their own so a running dev server never takes their jobs */
+  queuePrefix: string;
+}
+
+export const WORKER_CONFIG = Symbol.for('trackport.worker-config');
+
+// Same Symbol.for keys as apps/api/src/infra/tokens.ts, so both resolve one provider
+export const DB = Symbol.for('trackport.db');
+export const REDIS = Symbol.for('trackport.redis');

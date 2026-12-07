@@ -14,6 +14,8 @@
 | `infra/`             | `compose.yml`、`compose.prod.yml`、`Caddyfile`                          |
 | `docs/adr/`          | 架構決策紀錄                                                            |
 
+完整架構圖與資料流程：[`docs/architecture/index.html`](docs/architecture/index.html)（直接用瀏覽器打開，可縮放、拖曳、逐步播放流程）。新增元件或流程時改 `docs/architecture/data.js`，並跑 `pnpm docs:check`。
+
 ## 本機開發
 
 需要 Node 24+、pnpm 12、Docker。
@@ -29,24 +31,38 @@ pnpm dev                          # web :3000、api :4000
 
 沒填 `GOOGLE_CLIENT_ID` 時其他功能照常，只有 `/auth/google` 回 503。
 
-| 指令                            | 說明                                            |
-| ------------------------------- | ----------------------------------------------- |
-| `pnpm build` / `pnpm typecheck` | 全部套件                                        |
-| `pnpm test`                     | 單元測試                                        |
-| `pnpm test:e2e`                 | API 整合測試（需要 `pnpm infra:up`）            |
-| `pnpm lint`                     | oxlint                                          |
-| `pnpm db:generate`              | 改 `packages/db/src/schema.ts` 後產生 migration |
+要跑完整的轉換流程，`.env` 還需要兩把金鑰（沒填時任務會失敗並退還次數）：
 
-## API（第 1 週）
+- `ANTHROPIC_API_KEY`：[Anthropic Console](https://console.anthropic.com) → API Keys；記得在 Console 設每月花費上限。
+- `YOUTUBE_API_KEY`：Google Cloud Console → 啟用「YouTube Data API v3」→ 憑證 → 建立 API 金鑰（可以和 OAuth 用同一個專案）。每天約可搜尋 100 首歌。
 
-| 方法與路徑                                      | 說明                                       |
-| ----------------------------------------------- | ------------------------------------------ |
-| `GET /health`                                   | Postgres、Redis 狀態；任一個掛掉回 503     |
-| `GET /auth/google`、`GET /auth/google/callback` | Google 登入（只要 openid、email、profile） |
-| `POST /auth/logout`                             | 清除 session cookie                        |
-| `GET /me`                                       | 目前登入者                                 |
-| `GET /me/usage`                                 | 本月已用、上限與重置日（台北時間換月）     |
-| `GET /events/ping`                              | SSE 測試：每 2 秒一則、共 30 則            |
+全站每日 Claude 預算由 `CLAUDE_DAILY_BUDGET_USD` 控制（預設 1 美元）。
+
+| 指令                                   | 說明                                            |
+| -------------------------------------- | ----------------------------------------------- |
+| `pnpm build` / `pnpm typecheck`        | 全部套件                                        |
+| `pnpm test`                            | 單元測試                                        |
+| `pnpm test:e2e`                        | API 整合測試（需要 `pnpm infra:up`）            |
+| `pnpm lint`                            | oxlint                                          |
+| `pnpm db:generate`                     | 改 `packages/db/src/schema.ts` 後產生 migration |
+| `pnpm --filter @trackport/worker eval` | 跑評測集，見 [`eval/README.md`](eval/README.md) |
+
+## API
+
+| 方法與路徑                                      | 說明                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------- |
+| `GET /health`                                   | Postgres、Redis 狀態；任一個掛掉回 503                               |
+| `GET /auth/google`、`GET /auth/google/callback` | Google 登入（只要 openid、email、profile）                           |
+| `POST /auth/logout`                             | 清除 session cookie                                                  |
+| `GET /me`                                       | 目前登入者                                                           |
+| `GET /me/usage`                                 | 本月已用、上限與重置日（台北時間換月）                               |
+| `POST /jobs`                                    | 建立轉換任務（貼上文字，最多 50 首），需要 `Idempotency-Key`；回 202 |
+| `GET /jobs/:id`                                 | 任務狀態與曲目                                                       |
+| `GET /jobs/:id/events`                          | SSE 即時進度；斷線重連用 `Last-Event-ID` 接續（ADR-0004）            |
+| `GET /jobs/:id/export/csv`                      | 匯出 CSV（含 YouTube 與 song.link 連結）                             |
+| `GET /events/ping`                              | SSE 連線測試：每 2 秒一則、共 30 則                                  |
+
+`POST /jobs` 的錯誤：本月次數用完回 429（附重置日），全站每日 Claude 預算用完回 503；系統原因失敗的任務會自動退還次數。
 
 ## 第 1 週上線清單
 
@@ -59,7 +75,7 @@ pnpm dev                          # web :3000、api :4000
    - `sudo bash scripts/ec2-bootstrap.sh`（Docker、Compose、2 GB swap、`/opt/trackport`）。
    - `api.<domain>` 的 A 記錄指向 EC2 的 Elastic IP。
 4. **SSM Parameter Store**（`/trackport/prod/` 底下，秘密用 SecureString）：
-   `API_DOMAIN`、`API_PUBLIC_URL`、`WEB_PUBLIC_URL`、`COOKIE_DOMAIN`、`SESSION_SECRET`、`POSTGRES_PASSWORD`、`DATABASE_URL`（host 用 `postgres`）、`REDIS_URL`（`redis://redis:6379`）、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`ADMIN_GOOGLE_SUBS`。
+   `API_DOMAIN`、`API_PUBLIC_URL`、`WEB_PUBLIC_URL`、`COOKIE_DOMAIN`、`SESSION_SECRET`、`ANTHROPIC_API_KEY`、`YOUTUBE_API_KEY`、`POSTGRES_PASSWORD`、`DATABASE_URL`（host 用 `postgres`）、`REDIS_URL`（`redis://redis:6379`）、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`ADMIN_GOOGLE_SUBS`。
 5. **GitHub**：建立 `production` environment，設 secrets `EC2_HOST`、`EC2_SSH_KEY`；推到 `main` 後 CI 綠燈會自動部署。
 6. **Vercel**：匯入 repo，Root Directory 設 `apps/web`，環境變數 `NEXT_PUBLIC_API_URL=https://api.<domain>`，網域綁 `app.<domain>`。
 7. **驗收**：在 `https://app.<domain>` 登入 → 首頁顯示「本月剩 10 次」→ `/ping` 收到 30 則事件。
