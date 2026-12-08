@@ -4,6 +4,7 @@
  *   pnpm --filter @trackport/worker build
  *   pnpm --filter @trackport/worker eval                # parse + full matching
  *   pnpm --filter @trackport/worker eval --parse-only   # Claude parsing only, no YouTube quota
+ *   pnpm --filter @trackport/worker eval --validate     # check the dataset, no API calls
  *
  * EXTERNAL_API_MODE=record saves every Claude/YouTube/MusicBrainz response under
  * apps/worker/fixtures/http; EXTERNAL_API_MODE=replay reruns the same eval offline for free,
@@ -42,8 +43,8 @@ interface Case {
   /** Accepted spellings; the first is the canonical one */
   artist: string[];
   title: string[];
-  /** The correct YouTube video, when labelled */
-  youtubeId?: string;
+  /** Acceptable YouTube videos (official MV, official audio...), when labelled */
+  youtubeIds?: string[];
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -59,6 +60,60 @@ if (!existsSync(datasetPath)) {
   );
   process.exit(1);
 }
+// --validate: check the labelled dataset only, with no API calls and no quota spent
+if (process.argv.includes('--validate')) {
+  const problems: string[] = [];
+  const seenInput = new Map<string, number>();
+  const seenVideo = new Map<string, number>();
+  let labelled = 0;
+  readFileSync(datasetPath, 'utf8')
+    .split('\n')
+    .forEach((line, i) => {
+      if (line.trim() === '') return;
+      const at = `line ${i + 1}`;
+      let raw: Record<string, unknown>;
+      try {
+        raw = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        problems.push(`${at}: not valid JSON`);
+        return;
+      }
+      const list = (v: unknown) =>
+        Array.isArray(v)
+          ? v.every((x) => typeof x === 'string' && x.trim() !== '') && v.length > 0
+          : typeof v === 'string' && v.trim() !== '';
+      if (typeof raw.input !== 'string' || raw.input.trim() === '')
+        problems.push(`${at}: "input" is missing`);
+      if (!list(raw.artist)) problems.push(`${at}: "artist" must be a name or a list of names`);
+      if (!list(raw.title)) problems.push(`${at}: "title" must be a title or a list of titles`);
+      // One id, or a list when several videos are equally right (official MV and official audio)
+      const ids = (
+        raw.youtubeId === undefined
+          ? []
+          : Array.isArray(raw.youtubeId)
+            ? raw.youtubeId
+            : [raw.youtubeId]
+      ).map(String);
+      if (ids.some((id) => !/^[A-Za-z0-9_-]{11}$/.test(id))) {
+        problems.push(`${at}: "youtubeId" should be the 11 characters after watch?v= (or a list)`);
+      }
+      if (ids.length) labelled++;
+      const input = String(raw.input ?? '');
+      if (seenInput.has(input)) problems.push(`${at}: same input as line ${seenInput.get(input)}`);
+      seenInput.set(input, i + 1);
+      for (const id of ids) {
+        if (seenVideo.has(id)) problems.push(`${at}: same youtubeId as line ${seenVideo.get(id)}`);
+        seenVideo.set(id, i + 1);
+      }
+    });
+  const total = seenInput.size;
+  console.log(`${total} cases, ${labelled} with a youtubeId`);
+  if (total > 50) problems.push(`${total} cases: the parser handles at most 50 per run`);
+  for (const p of problems) console.log(`✗ ${p}`);
+  if (problems.length === 0) console.log('Dataset looks good.');
+  process.exit(problems.length ? 1 : 0);
+}
+
 // Replay needs no real keys: requests are answered from fixtures
 const apiKey = process.env.ANTHROPIC_API_KEY ?? (mode === 'replay' ? 'replay' : undefined);
 const youtubeKey = process.env.YOUTUBE_API_KEY ?? (mode === 'replay' ? 'replay' : undefined);
@@ -79,7 +134,7 @@ const cases: Case[] = readFileSync(datasetPath, 'utf8')
       input: String(raw.input),
       artist: asList(raw.artist),
       title: asList(raw.title),
-      youtubeId: typeof raw.youtubeId === 'string' ? raw.youtubeId : undefined,
+      youtubeIds: raw.youtubeId === undefined ? undefined : asList(raw.youtubeId),
     };
   });
 
@@ -181,10 +236,11 @@ for (const [i, c] of cases.entries()) {
   const top = result?.candidates[0] ?? null;
   const firstResult = result?.candidates.find((x) => x.rank === 0) ?? null;
   const picked = result && result.selected !== null ? result.candidates[result.selected]! : null;
-  const label = c.youtubeId ?? null;
+  const label = c.youtubeIds ?? null;
+  const isRight = (videoId: string | undefined) => !!videoId && !!label?.includes(videoId);
   rows.push({
     input: c.input,
-    expected: { artist: c.artist[0], title: c.title[0], youtubeId: label },
+    expected: { artist: c.artist[0], title: c.title[0], youtubeIds: label },
     parsed: t
       ? { artist: t.artist, title: t.title, version: t.version, confidence: t.confidence }
       : null,
@@ -193,11 +249,10 @@ for (const [i, c] of cases.entries()) {
     decidedBy: result?.decidedBy ?? null,
     picked: picked ? { videoId: picked.videoId, title: picked.title, score: picked.score } : null,
     topScore: top?.score ?? null,
-    topCorrect: label && top ? top.videoId === label : null,
-    baselineCorrect: label && result ? firstResult?.videoId === label : null,
+    topCorrect: label && top ? isRight(top.videoId) : null,
+    baselineCorrect: label && result ? isRight(firstResult?.videoId) : null,
     // Counted as correct only when the engine committed to the right video (not left for review)
-    engineCorrect:
-      label && result ? result.status === 'matched' && picked?.videoId === label : null,
+    engineCorrect: label && result ? result.status === 'matched' && isRight(picked?.videoId) : null,
     candidates: result?.candidates.map((x) => ({
       videoId: x.videoId,
       title: x.title,

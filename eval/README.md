@@ -15,11 +15,11 @@
 }
 ```
 
-| 欄位              | 說明                                                                                     |
-| ----------------- | ---------------------------------------------------------------------------------------- |
-| `input`           | 使用者會貼上的原始文字，越雜亂越好（編號、時間戳、emoji、「Official MV」）               |
-| `artist`、`title` | 正確答案；可以列多種寫法，任一種都算對（周杰倫／Jay Chou）。比對時忽略大小寫、空白與標點 |
-| `youtubeId`       | 選填。正確的 YouTube 影片 ID（網址 `watch?v=` 後面那 11 碼）；有填的才計入比對正確率     |
+| 欄位              | 說明                                                                                                                                                        |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `input`           | 使用者會貼上的原始文字，越雜亂越好（編號、時間戳、emoji、「Official MV」）                                                                                  |
+| `artist`、`title` | 正確答案；可以列多種寫法，任一種都算對（周杰倫／Jay Chou）。比對時忽略大小寫、空白與標點                                                                    |
+| `youtubeId`       | 選填。正確的 YouTube 影片 ID（網址 `watch?v=` 後面那 11 個字元）；有填的才計入比對正確率。好幾支都算對時（官方 MV 和官方音源）可以寫成清單 `["id1", "id2"]` |
 
 目標是 50 首、華語與英文混合（規格的成功標準）。先複製範例再改：
 
@@ -33,6 +33,7 @@ cp eval/dataset.example.jsonl eval/dataset.jsonl
 
 ```bash
 pnpm --filter @trackport/worker build
+pnpm --filter @trackport/worker eval --validate                          # 只檢查資料格式，不呼叫任何 API
 pnpm --filter @trackport/worker eval --parse-only                        # 只測解析，不花 YouTube 配額
 EXTERNAL_API_MODE=record pnpm --filter @trackport/worker eval            # 完整比對，並錄下所有回應
 EXTERNAL_API_MODE=replay pnpm --filter @trackport/worker eval            # 離線重播，不花任何配額

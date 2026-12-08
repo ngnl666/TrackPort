@@ -22,6 +22,8 @@ export const MUSICBRAINZ_CLIENT = Symbol.for('trackport.musicbrainz-client');
 
 /** Below this MusicBrainz search score the hit is more likely a different song */
 const MIN_SCORE = 90;
+/** Tied top recordings whose lengths differ more than this are different versions */
+const LENGTH_SPREAD_MS = 10_000;
 /** MusicBrainz allows about one request per second per client */
 const INTERVAL_MS = 1_100;
 
@@ -69,8 +71,17 @@ export class MusicBrainzApi implements MusicBrainzClient {
     if (!res.ok) throw new Error(`MusicBrainz search failed: ${res.status}`);
     const body = (await res.json()) as SearchResponse;
 
-    const best = (body.recordings ?? []).find((r) => r.score >= MIN_SCORE);
+    const recordings = body.recordings ?? [];
+    const best = recordings.find((r) => r.score >= MIN_SCORE);
     if (!best) return null;
+    // One song often has several equally scored recordings (studio, live, radio edit) with
+    // different lengths, e.g. 晴天: 316 s, 270 s and 262 s. Using the first one's length would
+    // punish the official video, so the length only counts when the tied recordings agree
+    const lengths = recordings
+      .filter((r) => r.score === best.score && typeof r.length === 'number')
+      .map((r) => r.length!);
+    const agreed =
+      lengths.length > 0 && Math.max(...lengths) - Math.min(...lengths) <= LENGTH_SPREAD_MS;
     return {
       mbid: best.id,
       title: best.title,
@@ -85,7 +96,7 @@ export class MusicBrainzApi implements MusicBrainzClient {
           ]),
         ),
       ].filter((n): n is string => !!n),
-      durationMs: best.length ?? null,
+      durationMs: agreed ? (best.length ?? null) : null,
       isrc: best.isrcs?.[0] ?? null,
       score: best.score,
     };
