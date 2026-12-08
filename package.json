@@ -17,6 +17,7 @@
     "docs:check": "node docs/architecture/check.mjs",
     "db:generate": "pnpm --filter @trackport/db generate",
     "db:migrate": "pnpm --filter @trackport/db migrate",
+    "db:studio": "pnpm --filter @trackport/db exec drizzle-kit studio",
     "infra:up": "docker compose -f infra/compose.yml up -d postgres redis",
     "infra:down": "docker compose -f infra/compose.yml down"
   },

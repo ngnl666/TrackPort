@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { quotaPeriod } from '@trackport/contracts';
-import { usageCounters, type Database } from '@trackport/db';
-import { lt, sql } from 'drizzle-orm';
+import { type Database, lt, sql, usageCounters } from '@trackport/db';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 

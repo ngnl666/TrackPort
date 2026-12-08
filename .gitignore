@@ -11,3 +11,6 @@ coverage/
 next-env.d.ts
 playwright-report/
 test-results/
+
+# Recorded external API responses (EXTERNAL_API_MODE=record); local cache, may contain pasted playlists
+apps/worker/fixtures/

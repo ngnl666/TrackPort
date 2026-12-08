@@ -127,6 +127,7 @@ window.ARCH = {
         'apps/worker/src/worker.module.ts',
         'apps/worker/src/conversion.processor.ts',
         'apps/worker/src/conversion-queue.ts',
+        'apps/worker/src/matching/matching-engine.ts',
         'apps/worker/src/budget.service.ts',
       ],
       notes: [
@@ -173,9 +174,9 @@ window.ARCH = {
       sub: '全站共用',
       x: 705,
       y: 500,
-      files: ['packages/db/src/schema.ts'],
+      files: ['packages/db/src/schema.ts', 'apps/worker/src/matching/mapping-store.ts'],
       notes: [
-        '`canonical_tracks`（MusicBrainz ID、ISRC）與 `platform_mappings`（各平台的影片或曲目 ID）。',
+        '`canonical_tracks`（MusicBrainz ID、ISRC）、`platform_mappings`（各平台的影片或曲目 ID）與 `track_aliases`（各種寫法）。',
         '全站共用、會越用越準的資產：規則、Claude 仲裁、使用者人工確認的結果都寫回這裡（`decided_by`）。',
         '命中的歌不花任何 YouTube 配額和 Claude token，是省錢的關鍵。',
       ],
@@ -191,7 +192,7 @@ window.ARCH = {
       files: ['infra/compose.yml', 'apps/api/src/infra/redis.module.ts'],
       notes: [
         'API 和 Worker 之間唯一的工作通道。jobId 直接用任務 ID，同一個任務不會被排兩次。',
-        'MusicBrainz 每秒 1 次的限制由佇列的 limiter 控制；YouTube 配額不足時改成 delayed job，配額重置後自動執行，而不是直接失敗。',
+        'YouTube 配額不足時改成 delayed job，配額重置後自動執行，而不是直接失敗。MusicBrainz 每秒 1 次的限制不靠佇列：同一個任務會連續查好幾首歌，所以改用 Redis 限速器（`ratelimit:musicbrainz`），所有 worker 共用。',
         'Redis 用 `noeviction`：記憶體滿了寧可拒絕寫入，也不能悄悄刪掉佇列裡的工作。另外開 `appendonly`，重啟後佇列還在。',
       ],
     },
@@ -221,7 +222,11 @@ window.ARCH = {
       x: 1160,
       y: 580,
       w: 125,
-      files: ['apps/worker/src/matching/semantic-cache.service.ts'],
+      files: [
+        'apps/worker/src/matching/semantic-cache.service.ts',
+        'apps/worker/src/matching/quota-budget.ts',
+        'apps/worker/src/matching/rate-limiter.ts',
+      ],
       notes: [
         'Redis 8 內建的向量索引（HNSW）存歌名向量，就是 semantic cache：相似度超過門檻才採用，門檻要用評測集校正以免誤命中。',
         '同一張截圖的 hash 也快取解析結果（`exact_image`），重複上傳不再呼叫 Claude。',
@@ -292,7 +297,11 @@ window.ARCH = {
       sub: 'tool use · vision',
       x: 1430,
       y: 230,
-      files: ['apps/worker/src/llm/track-parser.ts', 'apps/worker/src/llm/pricing.ts'],
+      files: [
+        'apps/worker/src/llm/track-parser.ts',
+        'apps/worker/src/llm/arbiter.ts',
+        'apps/worker/src/llm/pricing.ts',
+      ],
       notes: [
         '兩種用途：把文字或截圖解析成結構化曲目，以及在比對信心不足時仲裁候選。文字解析與仲裁用 Haiku（便宜、快），截圖辨識用 Sonnet。',
         '用 tool use 強制輸出固定 JSON 結構，再用 Zod 驗證；不合格就重試。',
@@ -309,7 +318,8 @@ window.ARCH = {
       files: ['apps/worker/src/adapters/musicbrainz.adapter.ts'],
       notes: [
         '免費、開放的音樂資料庫，提供標準 recording ID 與 ISRC，讓不同平台的同一首歌能對在一起。',
-        '限制每秒 1 次請求，由佇列 limiter 控制，不在程式裡 sleep。',
+        '限制每秒 1 次請求，由所有 worker 共用的 Redis 限速器控制（`SET NX PX`），之後拆成多個 worker 也不會超速。',
+        '回傳的歌手名稱（藝名、本名、排序名）也會加進評分，讓只寫藝名的官方影片認得出歌手。查不到或回 503 時直接跳過，不讓任務失敗。',
       ],
     },
     {
@@ -319,7 +329,10 @@ window.ARCH = {
       sub: '每日 10,000 單位',
       x: 1430,
       y: 470,
-      files: ['apps/worker/src/youtube/video-search.ts'],
+      files: [
+        'apps/worker/src/adapters/youtube.adapter.ts',
+        'apps/worker/src/matching/quota-budget.ts',
+      ],
       notes: [
         '最重要的限制：`search.list` 每天只能呼叫約 100 次；建立清單、加入一首歌各花 50 單位。',
         '所以要有「曲目對應表」和「配額預算器」：先查對應表，呼叫前先在 Redis 扣預算，不夠就排到配額重置後。',
@@ -350,7 +363,7 @@ window.ARCH = {
       sub: '跨平台連結',
       x: 1430,
       y: 710,
-      files: ['apps/worker/src/youtube/video-search.ts'],
+      files: ['apps/worker/src/adapters/youtube.adapter.ts'],
       notes: [
         '每首歌產生一個能在任何串流平台打開的連結。不需要使用者授權，所有人都能用。',
         '直接組短網址 `https://song.link/y/<YouTube 影片 ID>`，不呼叫 API（公開 API 已改成需要金鑰），也就沒有速率限制。',
@@ -619,7 +632,7 @@ window.ARCH = {
         },
         {
           edge: 'worker-claude',
-          note: '文字或截圖交給 Claude，用 tool use 強制輸出 `{ raw, artist, title, version, confidence }` 陣列，再用 Zod 驗證；不合格就重試。token 用量記到 `llm_calls`。',
+          note: '文字或截圖交給 Claude，用 tool use 強制輸出 `{ raw, artist, artist_aliases, title, version, confidence }` 陣列，再用 Zod 驗證；不合格就重試。`artist_aliases` 是歌手的其他名字（金泰亨 → V），只用來在影片標題裡認出歌手。token 用量記到 `llm_calls`。',
         },
         { edge: 'worker-pgUsers', note: '寫入 `job_tracks`，狀態改為 `matching`。' },
         { edge: 'worker-stream', note: '發出「解析完成，共 N 首」事件。' },
@@ -639,11 +652,15 @@ window.ARCH = {
         },
         {
           edge: 'worker-mb',
-          note: '第 3 層：MusicBrainz 取標準 recording ID 與 ISRC，每秒最多 1 次，由佇列 limiter 控制。',
+          note: '第 3 層：MusicBrainz 取標準 recording ID 與 ISRC，所有 worker 共用 Redis 限速器，每秒最多 1 次。查不到或服務掛了就跳過，不讓任務失敗。',
+        },
+        {
+          edge: 'worker-pgMap',
+          note: '用 MusicBrainz 的標準曲目再查一次對應表：寫法不同（Jay Chou／周杰倫）也能命中。',
         },
         {
           edge: 'worker-yt',
-          note: '第 4 層：YouTube 搜尋候選影片。先在 Redis 扣配額預算，不夠就改成 delayed job 排到配額重置後，而不是失敗。',
+          note: '第 4 層：YouTube 搜尋取前 5 筆，再用 `videos.list`（1 單位）補上影片長度後評分。搜尋前先在 Redis 扣配額預算，不夠就改成 delayed job 排到配額重置後；搜尋結果依查詢字串快取 7 天（空結果 1 天）；原歌名搜不到時，改用羅馬拼音或英文歌名再搜一次。',
         },
         { edge: 'worker-claude', note: '第 5 層：評分低於信心門檻的候選才交給 Claude 仲裁。' },
         {
@@ -669,7 +686,10 @@ window.ARCH = {
           edge: 'caddy-api',
           note: 'Caddy 不緩衝串流；API 從 Stream 開頭（或 `Last-Event-ID` 之後）開始讀，先補送已發生的事件，再即時推送。',
         },
-        { edge: 'worker-stream', note: 'Worker 每推進一步就 `XADD` 到 `job:<id>:events`。' },
+        {
+          edge: 'worker-stream',
+          note: 'Worker 每推進一步就 `XADD` 到 `job:<id>:events`。配額用完時另外發一則 `waiting` 事件，告訴頁面什麼時候自動繼續。',
+        },
         {
           edge: 'stream-api',
           note: 'API 用 `XREAD BLOCK` 等新事件，轉成 SSE；event id 就是 Stream 的 entry id。',
@@ -677,7 +697,7 @@ window.ARCH = {
         {
           edge: 'browser-caddy',
           reverse: true,
-          note: '推給瀏覽器。斷線重連時帶 `Last-Event-ID`，API 從那一則之後接著讀，進度不會漏。',
+          note: '推給瀏覽器。斷線重連時帶 `Last-Event-ID`，API 從那一則之後接著讀，進度不會漏。任務到 `done`、`failed` 或 `reviewing`（有歌待確認）時結束串流。',
         },
       ],
     },
@@ -957,7 +977,17 @@ window.ARCH = {
           { name: 'position', type: 'int', note: '在原歌單的順序；匯出時照這個順序加入。' },
           { name: 'raw_text', type: 'text', note: '解析前的原始文字，方便除錯與重新解析。' },
           { name: 'artist', type: 'text?' },
+          {
+            name: 'artist_aliases',
+            type: 'text[]',
+            note: '解析時 Claude 給的其他名字（金泰亨 → V、Kim Taehyung），只用來在影片標題和頻道裡認出歌手。',
+          },
           { name: 'title', type: 'text?' },
+          {
+            name: 'title_aliases',
+            type: 'text[]',
+            note: '羅馬拼音或英文歌名（丸ノ内サディスティック → Marunouchi Sadistic）。原歌名搜不到時用來重搜，評分也會比對。',
+          },
           {
             name: 'version',
             type: 'text?',
@@ -966,6 +996,18 @@ window.ARCH = {
           { name: 'parse_confidence', type: 'real?' },
           { name: 'status', type: 'track_status' },
           { name: 'selected_candidate_id', type: 'uuid?', note: '最後選定的候選。' },
+          {
+            name: 'canonical_track_id',
+            type: 'uuid?',
+            key: 'fk',
+            ref: 'canonical_tracks.id',
+            note: '這首歌對應到的標準曲目，把單次任務和全站共用的對應表連起來。',
+          },
+          {
+            name: 'match_source',
+            type: 'match_source?',
+            note: '`mapping`：對應表直接命中，沒搜尋也沒呼叫 Claude；`search`：這次搜尋 YouTube 找到的。',
+          },
         ],
         notes: [
           '`(job_id, position)` 唯一，Worker 重試解析時不會插入重複的歌。',
@@ -976,7 +1018,7 @@ window.ARCH = {
         id: 'track_candidates',
         group: 'job',
         x: 640,
-        y: 384,
+        y: 468,
         desc: '每首歌在目標平台找到的候選與分數。',
         columns: [
           { name: 'id', type: 'uuid', key: 'pk' },
@@ -1051,10 +1093,31 @@ window.ARCH = {
         ],
       },
       {
+        id: 'track_aliases',
+        group: 'asset',
+        x: 940,
+        y: 564,
+        desc: '正規化後的「歌手|歌名」寫法，各自指向一首標準曲目。對應表的第一層精確查詢就靠它。',
+        columns: [
+          {
+            name: 'alias_key',
+            type: 'text',
+            key: 'pk',
+            note: '例如 `周杰倫|晴天`；全形、大小寫、標點與「Official MV」都先去掉。',
+          },
+          { name: 'canonical_track_id', type: 'uuid', key: 'fk', ref: 'canonical_tracks.id' },
+          { name: 'created_at', type: 'timestamptz' },
+        ],
+        notes: [
+          '多種寫法可以指向同一首歌：`周杰倫|晴天` 和 `jaychou|sunnyday` 由 MusicBrainz 的同一個錄音連在一起。',
+          '查詢順序：Redis 熱快取 `map:youtube:{歌手}:{歌名}`（30 天）→ 這張表 → `platform_mappings`。',
+        ],
+      },
+      {
         id: 'llm_calls',
         group: 'cost',
         x: 340,
-        y: 700,
+        y: 788,
         desc: '每一次 AI 呼叫的成本與快取紀錄。',
         columns: [
           { name: 'id', type: 'uuid', key: 'pk' },
@@ -1098,7 +1161,7 @@ window.ARCH = {
         lane: 910,
         logical: true,
         label: '不設外鍵',
-        labelAt: [905, 360],
+        labelAt: [905, 450],
       },
       {
         from: 'track_candidates.external_id',
@@ -1106,9 +1169,16 @@ window.ARCH = {
         lane: 925,
         logical: true,
         label: '確定後寫回',
-        labelAt: [925, 540],
+        labelAt: [925, 500],
       },
       { from: 'platform_mappings.canonical_track_id', to: 'canonical_tracks.id', lane: 1200 },
+      { from: 'track_aliases.canonical_track_id', to: 'canonical_tracks.id', lane: 1214 },
+      {
+        from: 'job_tracks.canonical_track_id',
+        to: 'canonical_tracks.id',
+        lane: 932,
+        onDelete: 'set null',
+      },
     ],
   },
 
@@ -1141,7 +1211,7 @@ window.ARCH = {
         tone: 'red',
         examples: [
           'Claude 400 餘額不足、401 金鑰錯誤、403 無權限',
-          'YouTube 403 配額用完、400／403 金鑰錯誤或 API 未啟用',
+          'YouTube 400／403 金鑰錯誤或 API 未啟用',
           '金鑰未設定、全站每日預算用完',
         ],
         steps: [
@@ -1154,7 +1224,7 @@ window.ARCH = {
         files: [
           'apps/worker/src/errors.ts',
           'apps/worker/src/llm/track-parser.ts',
-          'apps/worker/src/youtube/video-search.ts',
+          'apps/worker/src/adapters/youtube.adapter.ts',
         ],
       },
       {
@@ -1166,6 +1236,23 @@ window.ARCH = {
         outcome: '立刻標成 failed',
         refund: false,
         files: ['apps/worker/src/errors.ts'],
+      },
+      {
+        id: 'quota',
+        label: '外部配額用完',
+        tone: 'ink',
+        examples: [
+          'YouTube 當日搜尋次數或 10,000 單位用完',
+          '預算器先擋下，或 YouTube 自己回 403 `quotaExceeded`',
+        ],
+        steps: [
+          '拋出 `QuotaExhausted`：這不是失敗',
+          '`job.moveToDelayed` 排到太平洋時間午夜（台北下午 4 點）之後，再拋 `DelayedError`',
+          '已比對的歌留著，其餘歌曲在配額重置後自動繼續；不算一次重試',
+        ],
+        outcome: '配額重置後自動完成',
+        refund: null,
+        files: ['apps/worker/src/matching/quota-budget.ts', 'apps/worker/src/worker.module.ts'],
       },
     ],
     finish: {
@@ -1207,6 +1294,11 @@ window.ARCH = {
         title: 'SSE 接續',
         how: 'event id 就是 Redis Stream 的 entry id，斷線重連帶 `Last-Event-ID` 從斷點接著送。',
         file: 'apps/worker/src/job-events.service.ts',
+      },
+      {
+        title: '非必要的服務失敗就降級',
+        how: 'MusicBrainz 查不到或掛了，照樣用 YouTube 比對；Claude 仲裁失敗或沒把握，改成「待確認」。這兩個環節只會讓結果變好，不會讓任務失敗。',
+        file: 'apps/worker/src/matching/matching-engine.ts',
       },
       {
         title: '寫入目標不重複',
@@ -1291,7 +1383,7 @@ window.ARCH = {
         store: 'Redis 熱快取 `map:{平台}:{歌手}:{歌名}`（30 天）＋ PostgreSQL `platform_mappings`',
         saves: '同一首歌的整個比對流程：YouTube 搜尋與 Claude 仲裁',
         notFor: '不做模糊比對；寫法不同的交給下一層',
-        files: ['packages/db/src/schema.ts'],
+        files: ['apps/worker/src/matching/mapping-store.ts', 'packages/db/src/schema.ts'],
       },
       {
         name: 'Semantic cache',
@@ -1332,6 +1424,10 @@ window.ARCH = {
         how: '未命中時用 `SET NX` 對正規化 key 加鎖，同一時間的相同請求只有一個真的呼叫 Claude。',
       },
       {
+        title: '搜尋結果也快取',
+        how: 'YouTube 搜尋結果依查詢字串存 7 天。待確認或找不到的歌不會寫進對應表，但第二次也不必再花 100 單位重搜。',
+      },
+      {
         title: '只快取好結果',
         how: '錯誤、JSON 驗證失敗、低信心的回應都不寫入。',
       },
@@ -1339,6 +1435,119 @@ window.ARCH = {
         title: '監控誤命中',
         how: '記錄命中率與命中距離分佈；另抽 5% 命中結果離線請 Claude 重新判斷，估算誤命中率。',
       },
+    ],
+  },
+
+  // "比對評分" tab: how one YouTube candidate is scored, who decides at each score, real cases
+  scoring: {
+    summary:
+      '規則評分處理大多數歌；只有規則沒把握的中間地帶才交給 Claude，Claude 也沒把握就留給使用者確認。昂貴、不確定的 LLM 永遠是最後一道，而不是第一道。',
+    weights: [
+      {
+        label: '歌名',
+        weight: 0.45,
+        how: '歌名出現在影片標題的程度（字元雙字組，中日韓文也適用）',
+      },
+      {
+        label: '歌手',
+        weight: 0.3,
+        how: '歌手的每個名字（本名、藝名、MusicBrainz 名稱）在標題或頻道中出現的最高程度',
+      },
+      {
+        label: '長度',
+        weight: 0.25,
+        how: '和 MusicBrainz 標準長度的差距：3 秒內滿分，差 30 秒以上 0 分；不知道就給一半',
+      },
+    ],
+    adjustments: [
+      {
+        label: '版本不符',
+        delta: -0.3,
+        how: 'live、cover、remix、karaoke、翻唱、現場…而使用者沒有指定這個版本',
+      },
+      { label: '非官方上傳', delta: -0.15, how: '中字、中文歌詞、繁中、lyrics、sub、fan made…' },
+      {
+        label: '官方上傳',
+        delta: 0.15,
+        how: '標題有 Official MV／Official Audio，或頻道是 `- Topic`、VEVO、歌手本人',
+      },
+      { label: '搜尋排名', delta: 0.05, how: '第 1 筆 +0.05，往後遞減' },
+    ],
+    bands: [
+      { from: 0, to: 0.4, label: '待確認', who: '保留最接近的結果，交給使用者', tone: 'mute' },
+      {
+        from: 0.4,
+        to: 0.75,
+        label: 'Claude 仲裁',
+        who: 'Haiku 從前 5 筆中挑，信心 ≥ 0.7 才採用',
+        tone: 'ink',
+      },
+      {
+        from: 0.75,
+        to: 1,
+        label: '規則採用',
+        who: '還要領先第二名 0.05 以上，否則也交給 Claude',
+        tone: 'red',
+      },
+    ],
+    cases: [
+      {
+        song: '金泰亨 – Love me again',
+        problem:
+          '官方 MV 只寫藝名「V」，比對不到本名，歌手分數 0；粉絲中字版把各種名字都塞進標題，反而拿滿分。',
+        before: '中字版 0.92、官方 MV 0.67 → 規則直接選中字版',
+        after: '解析時取得藝名 V，並對中字扣分 → 官方 MV 1.0、中字版 0.775 → 規則選官方 MV',
+        decidedBy: '規則',
+      },
+      {
+        song: '鬍子男dism – Vintage',
+        problem:
+          '使用者寫英文歌名，影片標題是日文ビンテージ；樂團名 Official髭男dism 裡的「Official」讓舊規則把歌詞版當成官方。',
+        before: '舊規則選粉絲歌詞版並寫進對應表',
+        after:
+          '官方加分只看「Official Video／MV」這類字；最高分 0.645 不夠確定 → Claude 選對官方 Official Video',
+        decidedBy: 'Claude',
+      },
+      {
+        song: '椎名林檎 – 丸ノ内サディスティック',
+        problem:
+          'YouTube Data API 對含有這個日文歌名的查詢一律回 0 筆（換歌手寫法、關掉 safeSearch 都一樣），網站上卻搜得到。空結果還被快取 7 天。',
+        before: '直接顯示「找不到」，7 天內重貼也一樣',
+        after:
+          '解析時取得羅馬拼音 Marunouchi Sadistic；0 筆時用它重搜一次，評分也比對歌名別名 → 規則選中官方 Topic 音源；空結果只快取 1 天',
+        decidedBy: '規則',
+      },
+      {
+        song: 'Furui Riho – Your Sun',
+        problem: '前 5 筆搜尋結果裡沒有這首歌，最高分的是另一首（太陽になれたら）。',
+        before: '第 2 週會直接取第一筆，錯得很有自信',
+        after: '規則 0.7 不夠確定、Claude 也沒把握 → 標成待確認，不亂猜',
+        decidedBy: '使用者（第 4 週）',
+      },
+    ],
+    validation: [
+      {
+        title: '同一次搜尋算兩種正確率',
+        how: '評測腳本同時算出「第一筆」baseline（第 2 週做法）與引擎最終選擇的正確率，差距就是評分與仲裁的價值。',
+      },
+      {
+        title: '門檻表決定門檻',
+        how: '列出「最高分 ≥ 門檻就自動採用」時的涵蓋率與準確率，從中選出 `THRESHOLDS`，門檻有數據根據。',
+      },
+      {
+        title: '錄製一次，離線重跑',
+        how: '`EXTERNAL_API_MODE=record` 存下所有外部回應；調整權重或門檻後用 `replay` 重跑，不花配額也不花錢。',
+      },
+      {
+        title: '真實案例變成測試',
+        how: 'Love me again 的標題、頻道、長度原封不動寫成單元測試，之後改評分時不會悄悄壞掉。',
+      },
+    ],
+    files: [
+      'apps/worker/src/matching/score.ts',
+      'apps/worker/src/matching/score.spec.ts',
+      'apps/worker/src/llm/arbiter.ts',
+      'apps/worker/scripts/eval.ts',
     ],
   },
 };

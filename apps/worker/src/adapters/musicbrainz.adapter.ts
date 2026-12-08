@@ -1,0 +1,93 @@
+import type { RedisRateLimiter } from '../matching/rate-limiter.js';
+
+export interface Recording {
+  mbid: string;
+  title: string;
+  artist: string;
+  /** Every name MusicBrainz gives the performers: credited name, artist name, sort name, aliases */
+  artistNames: string[];
+  durationMs: number | null;
+  /** First ISRC when MusicBrainz knows one; the same recording has the same ISRC everywhere */
+  isrc: string | null;
+  /** MusicBrainz search score, 0..100 */
+  score: number;
+}
+
+export interface MusicBrainzClient {
+  /** Best recording for artist + title, or null when nothing scores high enough */
+  findRecording(artist: string | null, title: string): Promise<Recording | null>;
+}
+
+export const MUSICBRAINZ_CLIENT = Symbol.for('trackport.musicbrainz-client');
+
+/** Below this MusicBrainz search score the hit is more likely a different song */
+const MIN_SCORE = 90;
+/** MusicBrainz allows about one request per second per client */
+const INTERVAL_MS = 1_100;
+
+interface SearchResponse {
+  recordings?: {
+    id: string;
+    score: number;
+    title: string;
+    length?: number | null;
+    isrcs?: string[];
+    'artist-credit'?: {
+      name: string;
+      artist?: { name?: string; 'sort-name'?: string; aliases?: { name?: string }[] };
+    }[];
+  }[];
+}
+
+/** Lucene phrase query; quotes and backslashes in titles must not break out of the phrase */
+const phrase = (s: string) => `"${s.replace(/[\\"]/g, '\\$&')}"`;
+
+/**
+ * MusicBrainz recording search. Requests go through a shared 1 req/s limiter, and MusicBrainz
+ * asks every client to send a User-Agent with contact details, so the adapter is only built
+ * when MUSICBRAINZ_CONTACT is set.
+ */
+export class MusicBrainzApi implements MusicBrainzClient {
+  constructor(
+    private readonly userAgent: string,
+    private readonly limiter: RedisRateLimiter,
+    private readonly fetchFn: typeof fetch = fetch,
+  ) {}
+
+  async findRecording(artist: string | null, title: string): Promise<Recording | null> {
+    const query = artist
+      ? `recording:${phrase(title)} AND artist:${phrase(artist)}`
+      : `recording:${phrase(title)}`;
+    const url = new URL('https://musicbrainz.org/ws/2/recording');
+    url.search = new URLSearchParams({ query, fmt: 'json', limit: '5' }).toString();
+
+    await this.limiter.acquire('musicbrainz', INTERVAL_MS);
+    const res = await this.fetchFn(url, {
+      headers: { 'user-agent': this.userAgent, accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`MusicBrainz search failed: ${res.status}`);
+    const body = (await res.json()) as SearchResponse;
+
+    const best = (body.recordings ?? []).find((r) => r.score >= MIN_SCORE);
+    if (!best) return null;
+    return {
+      mbid: best.id,
+      title: best.title,
+      artist: (best['artist-credit'] ?? []).map((a) => a.name).join(', '),
+      artistNames: [
+        ...new Set(
+          (best['artist-credit'] ?? []).flatMap((a) => [
+            a.name,
+            a.artist?.name,
+            a.artist?.['sort-name'],
+            ...(a.artist?.aliases ?? []).map((x) => x.name),
+          ]),
+        ),
+      ].filter((n): n is string => !!n),
+      durationMs: best.length ?? null,
+      isrc: best.isrcs?.[0] ?? null,
+      score: best.score,
+    };
+  }
+}

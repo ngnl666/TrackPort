@@ -9,22 +9,27 @@ import {
   UsageResponse,
 } from '@trackport/contracts';
 import {
+  canonicalTracks,
   createDb,
   eq,
   llmCalls,
   runMigrations,
+  sql,
   usageCounters,
   users,
   type DbHandle,
 } from '@trackport/db';
 import {
+  CONVERSION_QUEUE,
   JobFailure,
+  quotaDay,
   TRACK_PARSER,
-  VIDEO_SEARCH,
+  YOUTUBE_CLIENT,
   type ParsedTrack,
   type TrackParser,
-  type VideoSearch,
+  type YouTubeClient,
 } from '@trackport/worker';
+import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -53,7 +58,15 @@ const fakeParser: TrackParser = {
     if (text.includes('BOOM')) throw new JobFailure('test_outage', '測試用的系統錯誤', true);
     const tracks: ParsedTrack[] = text.split('\n').map((raw) => {
       const [artist, title] = raw.split(' - ');
-      return { raw, artist: artist ?? null, title: title ?? raw, version: null, confidence: 0.9 };
+      return {
+        raw,
+        artist: artist ?? null,
+        artistAliases: [],
+        title: title ?? raw,
+        titleAliases: [],
+        version: null,
+        confidence: 0.9,
+      };
     });
     return {
       tracks,
@@ -68,12 +81,29 @@ const fakeParser: TrackParser = {
   },
 };
 
-/** YouTube stand-in: finds everything except titles containing "nothing" */
-const fakeSearch: VideoSearch = {
-  async first(query) {
-    if (query.includes('nothing')) return null;
+/**
+ * Every song in this file carries RUN, so the shared mapping table never mixes test data with
+ * real songs, and afterAll can remove exactly what this run created.
+ */
+const RUN = `e2e${crypto.randomUUID().slice(0, 8)}`;
+
+/**
+ * YouTube stand-in. "nothing" finds no video; "vague" finds only an unrelated video (the rule
+ * cannot accept it, and there is no Claude in this test, so it goes to review); anything else
+ * finds its official video. Counts searches for the mapping-table acceptance test.
+ */
+let searches = 0;
+const fakeYouTube: YouTubeClient = {
+  async search(query) {
+    searches++;
+    if (query.includes('nothing')) return [];
+    if (query.includes('vague'))
+      return [{ videoId: 'unrelated01', title: 'Top 10 cats', channel: 'Pets' }];
     const videoId = Buffer.from(query).toString('base64url').slice(0, 11);
-    return { videoId, title: `${query} (Official MV)`, channel: 'Label' };
+    return [{ videoId, title: `${query} (Official MV)`, channel: 'Label' }];
+  },
+  async durations() {
+    return new Map();
   },
 };
 
@@ -87,6 +117,9 @@ describe('Jobs (e2e)', () => {
   const subs = [`e2e-${crypto.randomUUID()}`, `e2e-${crypto.randomUUID()}`];
   const budgetKey = `budget:claude:${budgetDay()}`;
   let savedBudget: string | null;
+  const quotaKey = `quota:youtube:${quotaDay()}`;
+  let savedQuota: Record<string, string>;
+  const playlist = `周杰倫 - 晴天 ${RUN}\nQueen - Bohemian Rhapsody ${RUN}\nNobody - nothing here ${RUN}`;
 
   const http = () => request(app.getHttpServer());
   const post = (text: string, key = crypto.randomUUID(), c = cookie) =>
@@ -100,7 +133,7 @@ describe('Jobs (e2e)', () => {
     for (let i = 0; i < 100; i++) {
       const res = await http().get(`/jobs/${jobId}`).set('Cookie', cookie).expect(200);
       const job = JobResponse.parse(res.body);
-      if (job.status === 'done' || job.status === 'failed') return job;
+      if (['done', 'failed', 'reviewing'].includes(job.status)) return job;
       await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error(`job ${jobId} did not finish`);
@@ -122,8 +155,8 @@ describe('Jobs (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
       .overrideProvider(TRACK_PARSER)
       .useValue(fakeParser)
-      .overrideProvider(VIDEO_SEARCH)
-      .useValue(fakeSearch)
+      .overrideProvider(YOUTUBE_CLIENT)
+      .useValue(fakeYouTube)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });
     configureApp(app, env);
@@ -131,6 +164,7 @@ describe('Jobs (e2e)', () => {
 
     redis = app.get<Redis>(REDIS);
     savedBudget = await redis.get(budgetKey);
+    savedQuota = await redis.hgetall(quotaKey);
     const sessions = app.get(SessionService);
     cookie = `${SESSION_COOKIE}=${await sessions.signSession({ userId, role: 'user' })}`;
     otherCookie = `${SESSION_COOKIE}=${await sessions.signSession({ userId: created[1]!.id, role: 'user' })}`;
@@ -139,6 +173,18 @@ describe('Jobs (e2e)', () => {
   afterAll(async () => {
     if (savedBudget === null) await redis?.del(budgetKey);
     else await redis?.set(budgetKey, savedBudget);
+    // The fake searches were charged to the real daily YouTube counter; put it back
+    await redis?.del(quotaKey);
+    if (savedQuota && Object.keys(savedQuota).length) await redis.hset(quotaKey, savedQuota);
+    // Drop this run's mapping-table rows (aliases and mappings cascade) and their hot cache
+    await handle?.db
+      .delete(canonicalTracks)
+      .where(sql`${canonicalTracks.title} like ${'%' + RUN + '%'}`);
+    for (const k of (await redis?.keys(`map:youtube:*${RUN}*`)) ?? []) await redis.del(k);
+    // The quota test leaves a job parked until tomorrow in the e2e queue
+    const queue = new Queue(CONVERSION_QUEUE, { connection: redis, prefix: 'e2e' });
+    await queue.obliterate({ force: true });
+    await queue.close();
     await app?.close();
     // llm_calls survive a user delete (SET NULL) by design; remove the fake calls explicitly
     // so they do not show up in the dev database's cost numbers
@@ -168,19 +214,18 @@ describe('Jobs (e2e)', () => {
   const key = crypto.randomUUID();
 
   it('parses, matches and finishes a job, charging one quota slot', async () => {
-    const res = await post(
-      '周杰倫 - 晴天\nQueen - Bohemian Rhapsody\nNobody - nothing here',
-      key,
-    ).expect(202);
+    const res = await post(playlist, key).expect(202);
     jobId = CreateJobResponse.parse(res.body).jobId;
 
     const job = await waitForEnd(jobId);
     expect(job.status).toBe('done');
     expect(job.tracks.map((t) => [t.artist, t.title, t.status])).toEqual([
-      ['周杰倫', '晴天', 'matched'],
-      ['Queen', 'Bohemian Rhapsody', 'matched'],
-      ['Nobody', 'nothing here', 'failed'],
+      ['周杰倫', `晴天 ${RUN}`, 'matched'],
+      ['Queen', `Bohemian Rhapsody ${RUN}`, 'matched'],
+      ['Nobody', `nothing here ${RUN}`, 'failed'],
     ]);
+    expect(job.tracks[0]!.youtube).toMatchObject({ decidedBy: 'rule', source: 'search' });
+    expect(job.tracks[0]!.youtube!.score).toBeGreaterThanOrEqual(0.75);
     expect(job.tracks[0]!.songlinkUrl).toBe(
       `https://song.link/y/${job.tracks[0]!.youtube!.videoId}`,
     );
@@ -195,11 +240,51 @@ describe('Jobs (e2e)', () => {
     });
   });
 
+  it('runs the same playlist again with zero YouTube searches (mapping table)', async () => {
+    const before = searches;
+    const res = await post(playlist).expect(202);
+    const job = await waitForEnd(res.body.jobId);
+    expect(job.status).toBe('done');
+    expect(job.tracks.slice(0, 2).map((t) => t.youtube?.source)).toEqual(['mapping', 'mapping']);
+    expect(searches).toBe(before);
+  });
+
+  it('leaves an unclear match for review and settles the job as reviewing', async () => {
+    const res = await post(`Someone - vague song ${RUN}`).expect(202);
+    const job = await waitForEnd(res.body.jobId);
+    expect(job.status).toBe('reviewing');
+    expect(job.tracks[0]).toMatchObject({ status: 'needs_review' });
+    // The best guess stays visible but is not marked as decided
+    expect(job.tracks[0]!.youtube).toMatchObject({ videoId: 'unrelated01', decidedBy: null });
+  });
+
+  it('parks the job until the YouTube quota resets instead of failing it', async () => {
+    await redis.hset(quotaKey, { searches: env.YOUTUBE_SEARCHES_PER_DAY, units: 0 });
+    const res = await post(`Fresh - new song ${RUN}`).expect(202);
+    const jobId = res.body.jobId as string;
+
+    let text = '';
+    for (let i = 0; i < 50 && !text.includes('event: waiting'); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const entries = await redis.xrange(`job:${jobId}:events`, '-', '+');
+      text = entries.map(([, f]) => `event: ${JSON.parse(f[1]!).type}`).join('\n');
+    }
+    expect(text).toContain('event: waiting');
+    const job = JobResponse.parse((await http().get(`/jobs/${jobId}`).set('Cookie', cookie)).body);
+    expect(job.status).toBe('matching');
+    expect(job.tracks[0]!.status).toBe('pending');
+
+    const queue = new Queue(CONVERSION_QUEUE, { connection: redis, prefix: 'e2e' });
+    expect(await queue.getJobState(jobId)).toBe('delayed');
+    await queue.close();
+    await redis.del(quotaKey);
+  });
+
   it('returns the same job for a replayed Idempotency-Key without charging again', async () => {
-    const res = await post('周杰倫 - 晴天', key).expect(202);
+    const res = await post(playlist, key).expect(202);
     expect(res.headers['idempotent-replayed']).toBe('true');
     expect(res.body.jobId).toBe(jobId);
-    expect(await used()).toBe(1);
+    expect(await used()).toBe(4); // the three jobs above, not this replay
   });
 
   it('replays the whole job over SSE, ending with status done', async () => {

@@ -1,7 +1,6 @@
 import { Controller, Get, HttpStatus, Inject, Res } from '@nestjs/common';
 import type { HealthResponse } from '@trackport/contracts';
-import type { Database } from '@trackport/db';
-import { sql } from 'drizzle-orm';
+import { sql, type Database } from '@trackport/db';
 import type { Response } from 'express';
 import type { Redis } from 'ioredis';
 import { ENV, type Env } from '../config/env.js';

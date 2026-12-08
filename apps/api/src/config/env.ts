@@ -51,6 +51,16 @@ export const EnvSchema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
   /** BullMQ key prefix; the e2e tests set their own so a running dev server never takes their jobs */
   QUEUE_PREFIX: z.string().min(1).default('bull'),
+
+  /** Contact (email or URL) for the MusicBrainz User-Agent; unset: matching skips MusicBrainz */
+  MUSICBRAINZ_CONTACT: z.string().optional(),
+  /** live in production; record saves real responses, replay serves them without network */
+  EXTERNAL_API_MODE: z.enum(['live', 'record', 'replay']).default('live'),
+  /** Fixture directory for record/replay; defaults to apps/worker/fixtures/http */
+  EXTERNAL_API_FIXTURES: z.string().optional(),
+  /** Daily YouTube budget: search.list calls (its own cap is ~100) and total units (10,000) */
+  YOUTUBE_SEARCHES_PER_DAY: z.coerce.number().int().positive().default(95),
+  YOUTUBE_UNITS_PER_DAY: z.coerce.number().int().positive().default(10_000),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

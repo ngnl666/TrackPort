@@ -25,11 +25,21 @@ describe('ClaudeTrackParser', () => {
             {
               raw: ' 周杰倫 - 晴天 ',
               artist: '周杰倫',
+              artist_aliases: ['Jay Chou', ' Jay Chou ', '周杰倫', ''],
               title: ' 晴天 ',
+              title_aliases: ['Sunny Day', '晴天'],
               version: '',
               confidence: 1.4,
             },
-            { raw: 'heading', artist: null, title: '   ', version: null, confidence: 0.1 },
+            {
+              raw: 'heading',
+              artist: null,
+              artist_aliases: [],
+              title: '   ',
+              title_aliases: [],
+              version: null,
+              confidence: 0.1,
+            },
           ],
         }),
       ],
@@ -42,7 +52,16 @@ describe('ClaudeTrackParser', () => {
     expect(req.messages[0]!.content).toContain('<playlist>');
     // Blank titles dropped, whitespace trimmed, empty version -> null, confidence clamped
     expect(tracks).toEqual([
-      { raw: '周杰倫 - 晴天', artist: '周杰倫', title: '晴天', version: null, confidence: 1 },
+      {
+        raw: '周杰倫 - 晴天',
+        artist: '周杰倫',
+        // Trimmed, de-duplicated, and the performer's own name dropped
+        artistAliases: ['Jay Chou'],
+        title: '晴天',
+        titleAliases: ['Sunny Day'],
+        version: null,
+        confidence: 1,
+      },
     ]);
     expect(call).toMatchObject({ model: PARSE_MODEL, inputTokens: 1_000, outputTokens: 200 });
     expect(call.costUsd).toBeCloseTo(callCostUsd(PARSE_MODEL, usage));

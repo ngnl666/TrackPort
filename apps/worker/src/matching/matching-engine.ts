@@ -1,0 +1,291 @@
+import { createHash } from 'node:crypto';
+import type { MusicBrainzClient, Recording } from '../adapters/musicbrainz.adapter.js';
+import type { VideoResult, YouTubeClient } from '../adapters/youtube.adapter.js';
+import { failures, QuotaExhausted } from '../errors.js';
+import type { Arbiter } from '../llm/arbiter.js';
+import type { LlmCallRecord } from '../llm/track-parser.js';
+import type { DecidedBy, MappedVideo, MappingStore } from './mapping-store.js';
+import { aliasKey } from './normalize.js';
+import { decide, scoreCandidate, type ScoreBreakdown, type VideoCandidate } from './score.js';
+
+export interface TrackInput {
+  artist: string | null;
+  /** Other names of the performer from parsing (金泰亨 -> V); see TrackQuery.artistAliases */
+  artistAliases: string[];
+  title: string;
+  /** Romanized or English titles from parsing; used for a fallback search and for scoring */
+  titleAliases: string[];
+  version: string | null;
+}
+
+export interface ScoredCandidate extends VideoCandidate {
+  score: number;
+  breakdown: ScoreBreakdown | null;
+}
+
+export type MatchSource = 'mapping' | 'search';
+
+export interface MatchResult {
+  status: 'matched' | 'needs_review' | 'failed';
+  /** Best first; the selected one is `candidates[selected]` */
+  candidates: ScoredCandidate[];
+  selected: number | null;
+  decidedBy: DecidedBy | null;
+  canonicalTrackId: string | null;
+  /** mapping = answered by the mapping table: no YouTube search, no Claude */
+  source: MatchSource;
+  searched: boolean;
+}
+
+export interface QuotaBudget {
+  charge(cost: { searches?: number; units: number }): Promise<boolean>;
+  markExhausted(): Promise<void>;
+}
+
+/** Caches raw search results per query, so a track left for review is not searched twice */
+export interface SearchCache {
+  get(query: string): Promise<VideoResult[] | null>;
+  set(query: string, results: VideoResult[]): Promise<void>;
+}
+
+/** Per-job hooks: the job owner's role decides whether Claude may run; spend gets recorded */
+export interface MatchContext {
+  mayUseClaude(): Promise<boolean>;
+  recordClaudeCall(call: LlmCallRecord): Promise<void>;
+}
+
+export interface MatchingDeps {
+  mappings: MappingStore;
+  youtube: YouTubeClient | null;
+  musicbrainz: MusicBrainzClient | null;
+  arbiter: Arbiter | null;
+  quota: QuotaBudget;
+  searchCache: SearchCache | null;
+  warn: (message: string, extra: Record<string, unknown>) => void;
+}
+
+const SEARCH_RESULTS = 5;
+/** Below this, Claude's pick is not trusted on its own and the track goes to manual review */
+const MIN_JUDGE_CONFIDENCE = 0.7;
+
+/**
+ * The matching cascade from the spec, cheapest first:
+ *   1. mapping table by normalized artist|title      (free)
+ *   2. MusicBrainz -> canonical track -> mapping table (free, 1 req/s)
+ *   3. YouTube search, charged to the quota budget   (100 units)
+ *   4. rule score; Claude only when the rule is unsure
+ * Every decided match is written back, so the next request for the song stops at step 1.
+ */
+export class MatchingEngine {
+  constructor(private readonly deps: MatchingDeps) {}
+
+  async match(track: TrackInput, ctx: MatchContext): Promise<MatchResult> {
+    const key = aliasKey(track.artist, track.title);
+
+    // 1. Exact key straight after parsing
+    const byAlias = await this.deps.mappings.findByAlias(key);
+    if (byAlias?.video) return this.fromMapping(byAlias.video);
+    let canonicalTrackId = byAlias?.canonicalTrackId ?? null;
+
+    // 2. MusicBrainz identifies the recording; its canonical track may already be mapped
+    const recording = await this.lookupRecording(track);
+    if (recording) {
+      canonicalTrackId = await this.deps.mappings.upsertCanonical({
+        mbid: recording.mbid,
+        isrc: recording.isrc,
+        artist: recording.artist,
+        title: recording.title,
+        durationMs: recording.durationMs,
+      });
+      await this.deps.mappings.linkAlias(key, canonicalTrackId);
+      const mapped = await this.deps.mappings.findByCanonical(canonicalTrackId);
+      if (mapped) return this.fromMapping(mapped);
+    }
+
+    // 3. Search YouTube, paying from the daily budget
+    const candidates = await this.searchAndScore(track, recording);
+    const base = { candidates, canonicalTrackId, source: 'search' as const, searched: true };
+    if (candidates.length === 0) {
+      return { ...base, status: 'failed', selected: null, decidedBy: null };
+    }
+
+    // 4. Rule first; Claude only for the uncertain middle
+    const rule = decide(candidates.map((c) => c.score));
+    let selected: number | null = null;
+    let decidedBy: DecidedBy | null = null;
+    let confidence = 0;
+    if (rule.kind === 'accept') {
+      selected = rule.index;
+      decidedBy = 'rule';
+      confidence = candidates[rule.index]!.score;
+    } else if (rule.kind === 'judge') {
+      const verdict = await this.judge(track, recording, candidates, ctx);
+      if (verdict && verdict.index !== null && verdict.confidence >= MIN_JUDGE_CONFIDENCE) {
+        selected = verdict.index;
+        decidedBy = 'llm';
+        confidence = verdict.confidence;
+      }
+    }
+
+    if (selected === null) {
+      // Not sure enough to decide: keep the best guess visible, let the user confirm (week 4)
+      return { ...base, status: 'needs_review', selected: 0, decidedBy: null };
+    }
+
+    const chosen = candidates[selected]!;
+    canonicalTrackId ??= await this.deps.mappings.upsertCanonical({
+      mbid: null,
+      isrc: null,
+      artist: track.artist ?? '',
+      title: track.title,
+      durationMs: chosen.durationMs,
+    });
+    await this.deps.mappings.save(
+      {
+        canonicalTrackId,
+        videoId: chosen.videoId,
+        title: chosen.title,
+        channel: chosen.channel,
+        confidence,
+        source: decidedBy!,
+      },
+      [key],
+    );
+    return { ...base, canonicalTrackId, status: 'matched', selected, decidedBy };
+  }
+
+  private fromMapping(video: MappedVideo): MatchResult {
+    return {
+      status: 'matched',
+      candidates: [
+        {
+          videoId: video.videoId,
+          title: video.title,
+          channel: video.channel,
+          durationMs: null,
+          rank: 0,
+          score: video.confidence,
+          breakdown: null,
+        },
+      ],
+      selected: 0,
+      decidedBy: video.source,
+      canonicalTrackId: video.canonicalTrackId,
+      source: 'mapping',
+      searched: false,
+    };
+  }
+
+  /** MusicBrainz is an enrichment: when it is down or unconfigured, matching goes on without it */
+  private async lookupRecording(track: TrackInput): Promise<Recording | null> {
+    if (!this.deps.musicbrainz) return null;
+    try {
+      return await this.deps.musicbrainz.findRecording(track.artist, track.title);
+    } catch (err) {
+      this.deps.warn('MusicBrainz lookup failed; matching without it', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  }
+
+  private async searchAndScore(track: TrackInput, recording: Recording | null) {
+    const youtube = this.deps.youtube;
+    if (!youtube) throw failures.youtubeNotConfigured();
+    const queryFor = (title: string) =>
+      [track.artist, title, track.version].filter(Boolean).join(' ');
+
+    let results = await this.search(queryFor(track.title));
+    // The Data API returns nothing for some titles the website finds (seen with
+    // 丸ノ内サディスティック and 歌舞伎町の女王, even with safeSearch off); the romanized or
+    // English title usually works. One extra search, only when the first found nothing
+    const fallback = track.titleAliases[0];
+    if (results.length === 0 && fallback) results = await this.search(queryFor(fallback));
+
+    // Durations sharpen the score but are optional: skip them rather than wait for quota
+    let durations = new Map<string, number>();
+    if (results.length > 0 && (await this.deps.quota.charge({ units: 1 }))) {
+      durations = await youtube.durations(results.map((r) => r.videoId)).catch(() => durations);
+    }
+
+    const query_ = {
+      ...track,
+      // Every known name of the performer: from parsing, plus MusicBrainz when it found one
+      artistAliases: [...new Set([...track.artistAliases, ...(recording?.artistNames ?? [])])],
+      durationMs: recording?.durationMs ?? null,
+    };
+    return results
+      .map((r, rank) => {
+        const video: VideoCandidate = { ...r, durationMs: durations.get(r.videoId) ?? null, rank };
+        const breakdown = scoreCandidate(query_, video);
+        return { ...video, score: breakdown.score, breakdown };
+      })
+      .sort((a, b) => b.score - a.score);
+  }
+
+  /** One search.list call, charged to the budget first; results cached per exact query */
+  private async search(query: string): Promise<VideoResult[]> {
+    const cached = await this.deps.searchCache?.get(query);
+    if (cached) return cached;
+    if (!(await this.deps.quota.charge({ searches: 1, units: 100 }))) {
+      throw new QuotaExhausted('youtube');
+    }
+    let results: VideoResult[];
+    try {
+      results = await this.deps.youtube!.search(query, SEARCH_RESULTS);
+    } catch (err) {
+      if (err instanceof QuotaExhausted) await this.deps.quota.markExhausted();
+      throw err;
+    }
+    await this.deps.searchCache?.set(query, results);
+    return results;
+  }
+
+  private async judge(
+    track: TrackInput,
+    recording: Recording | null,
+    candidates: ScoredCandidate[],
+    ctx: MatchContext,
+  ) {
+    if (!this.deps.arbiter || !(await ctx.mayUseClaude())) return null;
+    try {
+      const verdict = await this.deps.arbiter.choose(
+        {
+          ...track,
+          artistAliases: [...new Set([...track.artistAliases, ...(recording?.artistNames ?? [])])],
+          durationMs: recording?.durationMs ?? null,
+        },
+        candidates,
+      );
+      await ctx.recordClaudeCall(verdict.call);
+      return verdict;
+    } catch (err) {
+      // Arbitration is an upgrade over manual review, never a reason to fail the job
+      this.deps.warn('Claude arbitration failed; leaving the track for review', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  }
+}
+
+/**
+ * Redis-backed SearchCache keyed by a hash of the exact query. Results stay 7 days; an empty
+ * result only 1 day, so a song YouTube could not find gets another chance tomorrow
+ */
+export function redisSearchCache(redis: {
+  get(k: string): Promise<string | null>;
+  set(k: string, v: string, mode: 'EX', s: number): Promise<unknown>;
+}): SearchCache {
+  const key = (q: string) => `ycache:search:${createHash('sha1').update(q).digest('hex')}`;
+  return {
+    async get(q) {
+      const hit = await redis.get(key(q));
+      return hit ? (JSON.parse(hit) as VideoResult[]) : null;
+    },
+    async set(q, results) {
+      const days = results.length === 0 ? 1 : 7;
+      await redis.set(key(q), JSON.stringify(results), 'EX', days * 24 * 60 * 60);
+    },
+  };
+}

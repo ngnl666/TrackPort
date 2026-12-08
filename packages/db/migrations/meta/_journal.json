@@ -8,6 +8,27 @@
       "when": 1796024748100,
       "tag": "0000_fresh_gabe_jones",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796710905230,
+      "tag": "0001_week3_mapping_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796715754769,
+      "tag": "0002_artist_aliases",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796717166554,
+      "tag": "0003_title_aliases",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "job_tracks" ADD COLUMN "artist_aliases" text[] DEFAULT '{}'::text[] NOT NULL;

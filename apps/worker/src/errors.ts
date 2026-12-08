@@ -19,6 +19,20 @@ export class JobFailure extends UnrecoverableError {
   }
 }
 
+/**
+ * An external daily quota is used up. Not a failure: the processor moves the BullMQ job to the
+ * delayed set until the quota resets, and the job continues where it stopped.
+ */
+export class QuotaExhausted extends Error {
+  constructor(
+    readonly service: 'youtube',
+    readonly upstream?: unknown,
+  ) {
+    super(`${service} daily quota exhausted`);
+    this.name = 'QuotaExhausted';
+  }
+}
+
 export const failures = {
   budgetExhausted: () =>
     new JobFailure('daily_budget_exhausted', '今日全站 AI 預算已用完，請明天再試', true),
@@ -31,13 +45,6 @@ export const failures = {
   /** Bad key, no credit, no permission: an operator has to fix it, retrying cannot */
   claudeUnavailable: (cause: unknown) =>
     new JobFailure('claude_unavailable', 'AI 服務目前無法使用，請稍後再試', true, cause),
-  youtubeQuotaExceeded: (cause: unknown) =>
-    new JobFailure(
-      'youtube_quota_exceeded',
-      '今日 YouTube 搜尋配額已用完，請明天再試',
-      true,
-      cause,
-    ),
   youtubeUnavailable: (cause: unknown) =>
     new JobFailure('youtube_unavailable', 'YouTube 搜尋目前無法使用，請稍後再試', true, cause),
 };

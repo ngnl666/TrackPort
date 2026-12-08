@@ -14,6 +14,15 @@ export interface WorkerConfig {
   concurrency: number;
   /** BullMQ key prefix; tests use their own so a running dev server never takes their jobs */
   queuePrefix: string;
+  /** Contact for the MusicBrainz User-Agent (an email or URL). Unset: matching skips MusicBrainz */
+  musicbrainzContact?: string;
+  /** live in production; record or replay locally to develop without spending quota */
+  externalApiMode: 'live' | 'record' | 'replay';
+  /** Where record mode writes fixtures and replay mode reads them; default apps/worker/fixtures/http */
+  fixturesDir?: string;
+  /** Daily YouTube budget; search.list has its own cap of about 100 calls */
+  youtubeSearchesPerDay: number;
+  youtubeUnitsPerDay: number;
 }
 
 export const WORKER_CONFIG = Symbol.for('trackport.worker-config');

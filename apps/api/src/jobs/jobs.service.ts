@@ -13,9 +13,8 @@ import {
   type CreateJobResponse,
   type JobResponse,
 } from '@trackport/contracts';
-import { conversionJobs, users, type Database } from '@trackport/db';
+import { and, conversionJobs, type Database, eq, users } from '@trackport/db';
 import { BudgetService, ConversionQueue, loadJobTracks } from '@trackport/worker';
-import { and, eq } from 'drizzle-orm';
 import { DB } from '../infra/tokens.js';
 import { QuotaService } from './quota.service.js';
 

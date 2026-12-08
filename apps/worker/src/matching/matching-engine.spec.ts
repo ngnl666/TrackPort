@@ -1,0 +1,226 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { MusicBrainzClient } from '../adapters/musicbrainz.adapter.js';
+import type { VideoResult, YouTubeClient } from '../adapters/youtube.adapter.js';
+import { QuotaExhausted } from '../errors.js';
+import type { Arbiter } from '../llm/arbiter.js';
+import type { CanonicalInput, MappedVideo, MappingStore } from './mapping-store.js';
+import {
+  MatchingEngine,
+  redisSearchCache,
+  type MatchContext,
+  type QuotaBudget,
+} from './matching-engine.js';
+
+/** The mapping table in memory: alias -> canonical, canonical -> video, mbid -> canonical */
+class MemoryMappings implements MappingStore {
+  aliases = new Map<string, string>();
+  videos = new Map<string, MappedVideo>();
+  byMbid = new Map<string, string>();
+  private seq = 0;
+
+  async findByAlias(key: string) {
+    const id = this.aliases.get(key);
+    return id ? { canonicalTrackId: id, video: this.videos.get(id) ?? null } : null;
+  }
+  async findByCanonical(id: string) {
+    return this.videos.get(id) ?? null;
+  }
+  async upsertCanonical(input: CanonicalInput) {
+    if (input.mbid && this.byMbid.has(input.mbid)) return this.byMbid.get(input.mbid)!;
+    const id = `c${++this.seq}`;
+    if (input.mbid) this.byMbid.set(input.mbid, id);
+    return id;
+  }
+  async linkAlias(key: string, id: string) {
+    this.aliases.set(key, id);
+  }
+  async save(m: MappedVideo, keys: string[]) {
+    this.videos.set(m.canonicalTrackId, m);
+    for (const k of keys) this.aliases.set(k, m.canonicalTrackId);
+  }
+}
+
+const official: VideoResult = {
+  videoId: 'jvr1',
+  title: '周杰倫 Jay Chou【晴天】Official MV',
+  channel: '周杰倫 Jay Chou',
+};
+const cover: VideoResult = { videoId: 'cov1', title: '晴天 cover', channel: 'Someone' };
+
+function setup(opts: {
+  results?: VideoResult[];
+  quotaOk?: boolean;
+  musicbrainz?: MusicBrainzClient | null;
+  arbiter?: Arbiter | null;
+}) {
+  const youtube: YouTubeClient = {
+    search: vi.fn().mockResolvedValue(opts.results ?? [official, cover]),
+    durations: vi.fn().mockResolvedValue(new Map([['jvr1', 269_000]])),
+  };
+  const quota: QuotaBudget = {
+    charge: vi.fn().mockResolvedValue(opts.quotaOk ?? true),
+    markExhausted: vi.fn(),
+  };
+  const mappings = new MemoryMappings();
+  const engine = new MatchingEngine({
+    mappings,
+    youtube,
+    musicbrainz: opts.musicbrainz ?? null,
+    arbiter: opts.arbiter ?? null,
+    quota,
+    searchCache: null,
+    warn: () => {},
+  });
+  const ctx: MatchContext = { mayUseClaude: async () => true, recordClaudeCall: vi.fn() };
+  return { engine, youtube, quota, mappings, ctx };
+}
+
+const song = {
+  artist: '周杰倫',
+  artistAliases: [] as string[],
+  title: '晴天',
+  titleAliases: [] as string[],
+  version: null,
+};
+
+describe('MatchingEngine', () => {
+  it('searches once, accepts a clear winner and answers the repeat from the mapping table', async () => {
+    const { engine, youtube, ctx } = setup({});
+
+    const first = await engine.match(song, ctx);
+    expect(first).toMatchObject({ status: 'matched', decidedBy: 'rule', source: 'search' });
+    expect(first.candidates[first.selected!]!.videoId).toBe('jvr1');
+
+    // Acceptance: the same song again costs no search at all
+    const again = await engine.match({ ...song, title: '晴天【Official MV】' }, ctx);
+    expect(again).toMatchObject({ status: 'matched', source: 'mapping', searched: false });
+    expect(again.candidates[0]!.videoId).toBe('jvr1');
+    expect(youtube.search).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds the mapping for a different spelling through the MusicBrainz recording', async () => {
+    const musicbrainz: MusicBrainzClient = {
+      findRecording: vi.fn().mockResolvedValue({
+        mbid: 'mb-sunny-day',
+        title: '晴天',
+        artist: '周杰倫',
+        artistNames: ['周杰倫', 'Jay Chou'],
+        durationMs: 269_000,
+        isrc: 'TWA530300001',
+        score: 100,
+      }),
+    };
+    const { engine, youtube, ctx } = setup({ musicbrainz });
+    await engine.match(song, ctx);
+
+    // "Jay Chou" is a new alias, but MusicBrainz names the same recording
+    const english = await engine.match(
+      {
+        artist: 'Jay Chou',
+        artistAliases: [],
+        title: 'Sunny Day',
+        titleAliases: [],
+        version: null,
+      },
+      ctx,
+    );
+    expect(english).toMatchObject({ status: 'matched', source: 'mapping' });
+    expect(youtube.search).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries on without MusicBrainz when it is down', async () => {
+    const musicbrainz: MusicBrainzClient = {
+      findRecording: vi.fn().mockRejectedValue(new Error('503')),
+    };
+    const { engine, ctx } = setup({ musicbrainz });
+    await expect(engine.match(song, ctx)).resolves.toMatchObject({ status: 'matched' });
+  });
+
+  it('asks Claude only when the rule is unsure, and records the call', async () => {
+    const vague: VideoResult[] = [
+      { videoId: 'a', title: '晴天 好聽', channel: 'x' },
+      { videoId: 'b', title: '晴天 歌曲', channel: 'y' },
+    ];
+    const arbiter: Arbiter = {
+      choose: vi.fn().mockResolvedValue({
+        index: 1,
+        confidence: 0.9,
+        call: { model: 'm', inputTokens: 1, outputTokens: 1, costUsd: 0, latencyMs: 1 },
+      }),
+    };
+    const { engine, ctx } = setup({ results: vague, arbiter });
+    const result = await engine.match(song, ctx);
+    expect(arbiter.choose).toHaveBeenCalledOnce();
+    expect(ctx.recordClaudeCall).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ status: 'matched', decidedBy: 'llm' });
+  });
+
+  it('leaves the track for review when Claude is unsure or fails, never failing the job', async () => {
+    const vague: VideoResult[] = [{ videoId: 'a', title: '晴天 好聽', channel: 'x' }];
+    const unsure: Arbiter = {
+      choose: vi.fn().mockResolvedValue({
+        index: 0,
+        confidence: 0.3,
+        call: { model: 'm', inputTokens: 1, outputTokens: 1, costUsd: 0, latencyMs: 1 },
+      }),
+    };
+    const broken: Arbiter = { choose: vi.fn().mockRejectedValue(new Error('529')) };
+    for (const arbiter of [unsure, broken]) {
+      const { engine, mappings, ctx } = setup({ results: vague, arbiter });
+      const result = await engine.match(song, ctx);
+      expect(result).toMatchObject({ status: 'needs_review', selected: 0, decidedBy: null });
+      expect(mappings.videos.size).toBe(0); // an undecided guess is never written back
+    }
+  });
+
+  it('stops before searching when the daily YouTube budget is spent', async () => {
+    const { engine, youtube, ctx } = setup({ quotaOk: false });
+    await expect(engine.match(song, ctx)).rejects.toBeInstanceOf(QuotaExhausted);
+    expect(youtube.search).not.toHaveBeenCalled();
+  });
+
+  it('searches the romanized title when the original finds nothing', async () => {
+    const { engine, youtube, quota, ctx } = setup({});
+    const topic: VideoResult = {
+      videoId: '4tlUwgtgdZA',
+      title: 'Marunouchi Sadistic',
+      channel: 'Sheena Ringo - Topic',
+    };
+    vi.mocked(youtube.search).mockImplementation(async (q) =>
+      q.includes('Marunouchi') ? [topic] : [],
+    );
+    const result = await engine.match(
+      {
+        artist: 'Sheena Ringo',
+        artistAliases: ['椎名林檎'],
+        title: '丸ノ内サディスティック',
+        titleAliases: ['Marunouchi Sadistic'],
+        version: null,
+      },
+      ctx,
+    );
+    expect(vi.mocked(youtube.search).mock.calls.map((c) => c[0])).toEqual([
+      'Sheena Ringo 丸ノ内サディスティック',
+      'Sheena Ringo Marunouchi Sadistic',
+    ]);
+    // Each search is charged to the budget on its own
+    expect(vi.mocked(quota.charge).mock.calls.filter((c) => c[0].searches === 1)).toHaveLength(2);
+    expect(result).toMatchObject({ status: 'matched', decidedBy: 'rule' });
+    expect(result.candidates[result.selected!]!.videoId).toBe('4tlUwgtgdZA');
+  });
+
+  it('reports not found when YouTube returns nothing', async () => {
+    const { engine, ctx } = setup({ results: [] });
+    await expect(engine.match(song, ctx)).resolves.toMatchObject({ status: 'failed' });
+  });
+});
+
+describe('redisSearchCache', () => {
+  it('keeps results 7 days but an empty result only 1 day', async () => {
+    const set = vi.fn().mockResolvedValue('OK');
+    const cache = redisSearchCache({ get: vi.fn().mockResolvedValue(null), set });
+    await cache.set('found', [official]);
+    await cache.set('nothing', []);
+    expect(set.mock.calls.map((c) => c[3])).toEqual([7 * 86_400, 86_400]);
+  });
+});

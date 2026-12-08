@@ -1,22 +1,39 @@
 /**
- * Runs the week-2 pipeline over the labelled eval set and reports accuracy.
+ * Runs the real pipeline over the labelled eval set and reports accuracy.
  *
  *   pnpm --filter @trackport/worker build
- *   pnpm --filter @trackport/worker eval                # parse + YouTube search
- *   pnpm --filter @trackport/worker eval --parse-only   # Claude only, spends no YouTube quota
+ *   pnpm --filter @trackport/worker eval                # parse + full matching
+ *   pnpm --filter @trackport/worker eval --parse-only   # Claude parsing only, no YouTube quota
  *
- * Reads eval/dataset.jsonl (see eval/README.md), needs ANTHROPIC_API_KEY (and YOUTUBE_API_KEY
- * unless --parse-only) from the root .env, and writes the full result to eval/results/.
+ * EXTERNAL_API_MODE=record saves every Claude/YouTube/MusicBrainz response under
+ * apps/worker/fixtures/http; EXTERNAL_API_MODE=replay reruns the same eval offline for free,
+ * which is how scoring and threshold changes get compared without spending quota.
+ *
+ * Reports, on cases with a labelled youtubeId:
+ *   - baseline: week 2's "first search result" accuracy, from the same search
+ *   - engine:   the matching engine's final pick (rule, Claude arbitration, review)
+ *   - a threshold table (coverage vs. precision of auto-accepting the top score), the data
+ *     behind THRESHOLDS in src/matching/score.ts
  * Plain Node type stripping runs this file, so it uses erasable TypeScript only.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ClaudeArbiter,
   ClaudeTrackParser,
+  createRecordingFetch,
+  MatchingEngine,
+  MusicBrainzApi,
+  normalizeText,
   PARSE_MODEL,
-  YouTubeVideoSearch,
+  THRESHOLDS,
+  YouTubeApi,
+  type ExternalApiMode,
+  type LlmCallRecord,
+  type MappedVideo,
+  type MatchResult,
   type ParsedTrack,
 } from '../dist/index.js';
 
@@ -29,9 +46,12 @@ interface Case {
   youtubeId?: string;
 }
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, '..', '..', '..');
 const datasetPath = join(root, 'eval', 'dataset.jsonl');
 const parseOnly = process.argv.includes('--parse-only');
+const mode = (process.env.EXTERNAL_API_MODE ?? 'live') as ExternalApiMode;
+const fetchFn = createRecordingFetch(mode, join(here, '..', 'fixtures', 'http'));
 
 if (!existsSync(datasetPath)) {
   console.error(
@@ -39,8 +59,9 @@ if (!existsSync(datasetPath)) {
   );
   process.exit(1);
 }
-const apiKey = process.env.ANTHROPIC_API_KEY;
-const youtubeKey = process.env.YOUTUBE_API_KEY;
+// Replay needs no real keys: requests are answered from fixtures
+const apiKey = process.env.ANTHROPIC_API_KEY ?? (mode === 'replay' ? 'replay' : undefined);
+const youtubeKey = process.env.YOUTUBE_API_KEY ?? (mode === 'replay' ? 'replay' : undefined);
 if (!apiKey || (!parseOnly && !youtubeKey)) {
   console.error(
     'Set ANTHROPIC_API_KEY' + (parseOnly ? '' : ' and YOUTUBE_API_KEY') + ' in the root .env',
@@ -62,23 +83,24 @@ const cases: Case[] = readFileSync(datasetPath, 'utf8')
     };
   });
 
-/** Case, width, spacing and punctuation never decide a match */
-const norm = (s: string | null) =>
-  (s ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]+/gu, '');
 const matchesAny = (got: string | null, accepted: string[]) =>
-  accepted.some((a) => norm(a) === norm(got));
+  accepted.some((a) => normalizeText(a) === normalizeText(got));
 
-const parser = new ClaudeTrackParser(new Anthropic({ apiKey }));
-const { tracks, call } = await parser.parseText(cases.map((c) => c.input).join('\n'));
+const claude = new Anthropic({ apiKey, fetch: fetchFn });
+const claudeCalls: LlmCallRecord[] = [];
+const { tracks, call } = await new ClaudeTrackParser(claude).parseText(
+  cases.map((c) => c.input).join('\n'),
+);
+claudeCalls.push(call);
 
 // The parser keeps input order; match each case to the parsed track that came from its line
 const used = new Set<number>();
 const pick = (c: Case, i: number): ParsedTrack | null => {
   const byRaw = tracks.findIndex(
-    (t, j) => !used.has(j) && norm(c.input).includes(norm(t.raw)) && norm(t.raw) !== '',
+    (t, j) =>
+      !used.has(j) &&
+      normalizeText(t.raw) !== '' &&
+      normalizeText(c.input).includes(normalizeText(t.raw)),
   );
   const j = byRaw >= 0 ? byRaw : !used.has(i) && i < tracks.length ? i : -1;
   if (j < 0) return null;
@@ -86,70 +108,180 @@ const pick = (c: Case, i: number): ParsedTrack | null => {
   return tracks[j] ?? null;
 };
 
-const search = parseOnly ? null : new YouTubeVideoSearch(youtubeKey!);
+/** A fresh in-memory mapping table: every case is matched from scratch, nothing is cached */
+class MemoryMappings {
+  aliases = new Map<string, string>();
+  videos = new Map<string, MappedVideo>();
+  byMbid = new Map<string, string>();
+  seq = 0;
+  async findByAlias(key: string) {
+    const id = this.aliases.get(key);
+    return id ? { canonicalTrackId: id, video: this.videos.get(id) ?? null } : null;
+  }
+  async findByCanonical(id: string) {
+    return this.videos.get(id) ?? null;
+  }
+  async upsertCanonical(input: { mbid: string | null }) {
+    if (input.mbid && this.byMbid.has(input.mbid)) return this.byMbid.get(input.mbid)!;
+    const id = `c${++this.seq}`;
+    if (input.mbid) this.byMbid.set(input.mbid, id);
+    return id;
+  }
+  async linkAlias(key: string, id: string) {
+    this.aliases.set(key, id);
+  }
+  async save(m: MappedVideo, keys: string[]) {
+    this.videos.set(m.canonicalTrackId, m);
+    for (const k of keys) this.aliases.set(k, m.canonicalTrackId);
+  }
+}
+
+/** One MusicBrainz request per 1.1 s, in process (the app uses the Redis limiter instead) */
+let lastMb = 0;
+const limiter = {
+  async acquire(_name: string, intervalMs: number) {
+    const wait = lastMb + intervalMs - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastMb = Date.now();
+  },
+};
+const contact = process.env.MUSICBRAINZ_CONTACT;
+
+const engine = parseOnly
+  ? null
+  : new MatchingEngine({
+      mappings: new MemoryMappings(),
+      youtube: new YouTubeApi(youtubeKey!, fetchFn),
+      musicbrainz: contact
+        ? new MusicBrainzApi(`TrackPort/0.3 ( ${contact} )`, limiter as never, fetchFn)
+        : null,
+      arbiter: new ClaudeArbiter(claude),
+      quota: { charge: async () => true, markExhausted: async () => {} },
+      searchCache: null,
+      warn: (message, extra) => console.warn(`! ${message}`, extra),
+    });
+
 const rows = [];
 for (const [i, c] of cases.entries()) {
   const t = pick(c, i);
   const parsedOk = !!t && matchesAny(t.artist, c.artist) && matchesAny(t.title, c.title);
-  let videoId: string | null = null;
-  if (search && t) {
-    const query = [t.artist, t.title, t.version].filter(Boolean).join(' ');
-    videoId = (await search.first(query))?.videoId ?? null;
+  let result: MatchResult | null = null;
+  if (engine && t) {
+    result = await engine.match(
+      {
+        artist: t.artist,
+        artistAliases: t.artistAliases,
+        title: t.title,
+        titleAliases: t.titleAliases,
+        version: t.version,
+      },
+      { mayUseClaude: async () => true, recordClaudeCall: async (x) => void claudeCalls.push(x) },
+    );
   }
+  const top = result?.candidates[0] ?? null;
+  const firstResult = result?.candidates.find((x) => x.rank === 0) ?? null;
+  const picked = result && result.selected !== null ? result.candidates[result.selected]! : null;
+  const label = c.youtubeId ?? null;
   rows.push({
     input: c.input,
-    expected: { artist: c.artist[0], title: c.title[0], youtubeId: c.youtubeId ?? null },
+    expected: { artist: c.artist[0], title: c.title[0], youtubeId: label },
     parsed: t
       ? { artist: t.artist, title: t.title, version: t.version, confidence: t.confidence }
       : null,
     parsedOk,
-    videoId,
-    matchOk: c.youtubeId && search ? videoId === c.youtubeId : null,
+    status: result?.status ?? null,
+    decidedBy: result?.decidedBy ?? null,
+    picked: picked ? { videoId: picked.videoId, title: picked.title, score: picked.score } : null,
+    topScore: top?.score ?? null,
+    topCorrect: label && top ? top.videoId === label : null,
+    baselineCorrect: label && result ? firstResult?.videoId === label : null,
+    // Counted as correct only when the engine committed to the right video (not left for review)
+    engineCorrect:
+      label && result ? result.status === 'matched' && picked?.videoId === label : null,
+    candidates: result?.candidates.map((x) => ({
+      videoId: x.videoId,
+      title: x.title,
+      score: x.score,
+      rank: x.rank,
+    })),
   });
 }
 
 const pct = (n: number, d: number) => (d === 0 ? 'n/a' : `${((n / d) * 100).toFixed(1)}%`);
-const parsedOk = rows.filter((r) => r.parsedOk).length;
-const labelled = rows.filter((r) => r.matchOk !== null);
-const matchedOk = labelled.filter((r) => r.matchOk).length;
+const parsedOkCount = rows.filter((r) => r.parsedOk).length;
+const labelled = rows.filter((r) => r.engineCorrect !== null);
+const baselineOk = labelled.filter((r) => r.baselineCorrect).length;
+const engineOk = labelled.filter((r) => r.engineCorrect).length;
+const review = labelled.filter((r) => r.status === 'needs_review').length;
+const byLlm = labelled.filter((r) => r.decidedBy === 'llm').length;
 
 for (const r of rows) {
-  if (r.parsedOk && r.matchOk !== false) continue;
+  if (r.parsedOk && r.engineCorrect !== false) continue;
   const got = r.parsed ? `${r.parsed.artist ?? '?'} / ${r.parsed.title}` : '(missing)';
-  const why = !r.parsedOk ? 'parse' : 'match';
+  const why = !r.parsedOk ? 'parse' : r.status === 'needs_review' ? 'review' : 'match';
   console.log(
     `✗ [${why}] ${r.input}\n    expected ${r.expected.artist} / ${r.expected.title}, got ${got}`,
   );
+  if (why !== 'parse')
+    console.log(`    picked ${r.picked?.title ?? '(none)'} (${r.picked?.score ?? '-'})`);
 }
 
+// Threshold table: if the rule auto-accepted every top score >= t, how many tracks would it
+// decide (coverage) and how many of those would be right (precision)?
+const thresholdTable = [];
+const scored = labelled.filter((r) => r.topScore !== null);
+for (let t = 0.3; t <= 0.951; t += 0.05) {
+  const accepted = scored.filter((r) => r.topScore! >= t);
+  thresholdTable.push({
+    threshold: Number(t.toFixed(2)),
+    coverage: scored.length ? accepted.length / scored.length : 0,
+    precision: accepted.length
+      ? accepted.filter((r) => r.topCorrect).length / accepted.length
+      : null,
+  });
+}
+
+const cost = claudeCalls.reduce((sum, x) => sum + x.costUsd, 0);
 const summary = {
   at: new Date().toISOString(),
+  mode,
   model: PARSE_MODEL,
+  thresholds: THRESHOLDS,
   cases: cases.length,
   parsedTracks: tracks.length,
-  parseAccuracy: parsedOk / cases.length,
-  matchAccuracy: labelled.length ? matchedOk / labelled.length : null,
-  matchLabelled: labelled.length,
-  youtubeSearches: search ? rows.filter((r) => r.parsed).length : 0,
-  claude: {
-    inputTokens: call.inputTokens,
-    outputTokens: call.outputTokens,
-    costUsd: call.costUsd,
-    latencyMs: call.latencyMs,
-  },
+  parseAccuracy: parsedOkCount / cases.length,
+  labelled: labelled.length,
+  baselineAccuracy: labelled.length ? baselineOk / labelled.length : null,
+  engineAccuracy: labelled.length ? engineOk / labelled.length : null,
+  leftForReview: review,
+  decidedByClaude: byLlm,
+  claude: { calls: claudeCalls.length, costUsd: cost },
 };
-console.log(`\nParse accuracy: ${pct(parsedOk, cases.length)} (${parsedOk}/${cases.length})`);
+
 console.log(
-  parseOnly
-    ? 'Match accuracy: skipped (--parse-only)'
-    : `Match accuracy: ${pct(matchedOk, labelled.length)} (${matchedOk}/${labelled.length} labelled)`,
+  `\nParse accuracy:          ${pct(parsedOkCount, cases.length)} (${parsedOkCount}/${cases.length})`,
 );
-console.log(
-  `Claude: ${call.inputTokens} in / ${call.outputTokens} out, $${call.costUsd.toFixed(5)}`,
-);
+if (parseOnly) {
+  console.log('Matching: skipped (--parse-only)');
+} else {
+  console.log(
+    `Baseline (first result): ${pct(baselineOk, labelled.length)} (${baselineOk}/${labelled.length} labelled)`,
+  );
+  console.log(
+    `Engine (final pick):     ${pct(engineOk, labelled.length)} (${engineOk}/${labelled.length}); ${review} left for review, ${byLlm} decided by Claude`,
+  );
+  console.log('\nAuto-accept threshold   coverage   precision');
+  for (const row of thresholdTable) {
+    const mark = Math.abs(row.threshold - THRESHOLDS.autoAccept) < 0.001 ? '  <- current' : '';
+    console.log(
+      `  ${row.threshold.toFixed(2)}                  ${pct(row.coverage, 1).padStart(6)}     ${row.precision === null ? '   n/a' : pct(row.precision, 1).padStart(6)}${mark}`,
+    );
+  }
+}
+console.log(`\nClaude: ${claudeCalls.length} calls, $${cost.toFixed(5)} (mode: ${mode})`);
 
 const outDir = join(root, 'eval', 'results');
 mkdirSync(outDir, { recursive: true });
 const outFile = join(outDir, `${summary.at.replace(/[:.]/g, '-')}.json`);
-writeFileSync(outFile, JSON.stringify({ summary, rows }, null, 2) + '\n');
+writeFileSync(outFile, JSON.stringify({ summary, thresholdTable, rows }, null, 2) + '\n');
 console.log(`Saved ${outFile}`);

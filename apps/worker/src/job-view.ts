@@ -1,12 +1,16 @@
-import type { JobTrack } from '@trackport/contracts';
+import type { JobTrack, MatchSource } from '@trackport/contracts';
 import { asc, eq, jobTracks, trackCandidates, type Database } from '@trackport/db';
-import { songlinkUrl, youtubeUrl } from './youtube/video-search.js';
+import { songlinkUrl, youtubeUrl } from './adapters/youtube.adapter.js';
 
 type TrackRow = typeof jobTracks.$inferSelect;
 type CandidateRow = typeof trackCandidates.$inferSelect;
 
 /** One shape for GET /jobs/:id, the SSE events and the CSV, built from the same rows */
-export function toJobTrack(track: TrackRow, selected: CandidateRow | null): JobTrack {
+export function toJobTrack(
+  track: TrackRow,
+  selected: CandidateRow | null,
+  source: MatchSource = track.matchSource ?? 'search',
+): JobTrack {
   const youtube =
     selected?.provider === 'youtube'
       ? {
@@ -14,6 +18,9 @@ export function toJobTrack(track: TrackRow, selected: CandidateRow | null): JobT
           title: selected.title,
           channel: selected.artist,
           url: youtubeUrl(selected.externalId),
+          score: selected.score,
+          decidedBy: selected.decidedBy,
+          source,
         }
       : null;
   return {

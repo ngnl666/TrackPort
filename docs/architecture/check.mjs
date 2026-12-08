@@ -129,6 +129,7 @@ const referenced = [
   ...reliability.guarantees.map((g) => g.file).filter(Boolean),
   ...costGuard.layers.flatMap((l) => l.files ?? []),
   ...caching.layers.flatMap((l) => l.files ?? []),
+  ...(sandbox.window.ARCH.scoring?.files ?? []),
 ];
 const pending = [...new Set(referenced)].filter((p) => !existsSync(join(root, p)));
 

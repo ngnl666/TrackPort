@@ -45,6 +45,11 @@ export const CreateJobResponse = z.object({
 });
 export type CreateJobResponse = z.infer<typeof CreateJobResponse>;
 
+export const DecidedBy = z.enum(['rule', 'llm', 'user']);
+export type DecidedBy = z.infer<typeof DecidedBy>;
+export const MatchSource = z.enum(['mapping', 'search']);
+export type MatchSource = z.infer<typeof MatchSource>;
+
 export const JobTrack = z.object({
   id: z.uuid(),
   position: z.number().int().nonnegative(),
@@ -60,6 +65,12 @@ export const JobTrack = z.object({
       title: z.string(),
       channel: z.string().nullable(),
       url: z.url(),
+      /** Rule score 0..1, or the stored confidence when the mapping table answered */
+      score: z.number(),
+      /** Who picked this video; null while it is only the best guess awaiting review */
+      decidedBy: DecidedBy.nullable(),
+      /** mapping = answered by the mapping table without searching YouTube */
+      source: MatchSource,
     })
     .nullable(),
   /** song.link page for the selected video */
@@ -82,18 +93,29 @@ export type JobResponse = z.infer<typeof JobResponse>;
 /**
  * Events on GET /jobs/:id/events (SSE). The SSE event name equals `type`; data is the JSON.
  * The stream replays from the start (or from Last-Event-ID), so a client can rebuild the
- * whole job from events alone. `status` with done/failed is the last event.
+ * whole job from events alone. A settled `status` (done, failed, reviewing) is the last event.
  */
 export const JobEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('status'), status: JobStatus, error: z.string().nullable() }),
   /** All parsed tracks at once, right after parsing */
   z.object({ type: z.literal('tracks'), tracks: z.array(JobTrack) }),
-  /** One track changed (matched, failed) */
+  /** One track changed (matched, failed, needs_review) */
   z.object({ type: z.literal('track'), track: JobTrack }),
+  /** The job is paused until an external quota resets, then continues on its own */
+  z.object({
+    type: z.literal('waiting'),
+    reason: z.literal('youtube_quota'),
+    until: z.iso.datetime({ offset: true }),
+  }),
 ]);
 export type JobEvent = z.infer<typeof JobEvent>;
 
-export const isTerminalStatus = (s: JobStatus) => s === 'done' || s === 'failed';
+/**
+ * The pipeline has stopped: done, failed, or reviewing (some tracks wait for the user to
+ * confirm). The SSE stream ends on these.
+ */
+export const isTerminalStatus = (s: JobStatus) =>
+  s === 'done' || s === 'failed' || s === 'reviewing';
 
 /** Error body for 4xx/5xx responses the UI needs to explain */
 export const ApiErrorBody = z.object({

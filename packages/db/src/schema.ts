@@ -44,6 +44,8 @@ export const trackStatus = pgEnum('track_status', [
 ]);
 export const decidedBy = pgEnum('decided_by', ['rule', 'llm', 'user']);
 export const llmPurpose = pgEnum('llm_purpose', ['parse_text', 'parse_image', 'judge']);
+/** How a track was matched: the mapping table (no search, no Claude) or a YouTube search */
+export const matchSource = pgEnum('match_source', ['mapping', 'search']);
 export const cacheLayer = pgEnum('cache_layer', ['none', 'mapping', 'semantic', 'exact_image']);
 
 /** Users (Google sign-in) and their monthly job quota */
@@ -131,11 +133,26 @@ export const jobTracks = pgTable(
     position: integer('position').notNull(),
     rawText: text('raw_text').notNull(),
     artist: text('artist'),
+    /** Other names of the performer from parsing (金泰亨 -> V); used only to recognise videos */
+    artistAliases: text('artist_aliases')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     title: text('title'),
+    /** Romanized or English titles from parsing; a fallback search when the original finds nothing */
+    titleAliases: text('title_aliases')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     version: text('version'),
     parseConfidence: real('parse_confidence'),
     status: trackStatus('status').notNull().default('pending'),
     selectedCandidateId: uuid('selected_candidate_id'),
+    /** The canonical track this one resolved to; links the job to the shared mapping table */
+    canonicalTrackId: uuid('canonical_track_id').references(() => canonicalTracks.id, {
+      onDelete: 'set null',
+    }),
+    matchSource: matchSource('match_source'),
   },
   (t) => [unique('job_tracks_job_position_uq').on(t.jobId, t.position)],
 );
@@ -190,6 +207,18 @@ export const platformMappings = pgTable(
   },
   (t) => [primaryKey({ columns: [t.platform, t.canonicalTrackId] })],
 );
+
+/**
+ * Normalized "artist|title" spellings that resolve to a canonical track. Several spellings
+ * (周杰倫|晴天, jay chou|晴天) can point at one track; this is the mapping table's exact-key lookup.
+ */
+export const trackAliases = pgTable('track_aliases', {
+  aliasKey: text('alias_key').primaryKey(),
+  canonicalTrackId: uuid('canonical_track_id')
+    .notNull()
+    .references(() => canonicalTracks.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+});
 
 /** Cost and cache record of every AI call; also the basis for the daily budget */
 export const llmCalls = pgTable(

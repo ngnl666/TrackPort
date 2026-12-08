@@ -16,6 +16,8 @@
 
 完整架構圖與資料流程：[`docs/architecture/index.html`](docs/architecture/index.html)（直接用瀏覽器打開，可縮放、拖曳、逐步播放流程）。新增元件或流程時改 `docs/architecture/data.js`，並跑 `pnpm docs:check`。
 
+開發過程中遇到的困難與解決方式（STAR 格式）：[`docs/challenges.md`](docs/challenges.md)。
+
 ## 本機開發
 
 需要 Node 24+、pnpm 12、Docker。
@@ -38,14 +40,21 @@ pnpm dev                          # web :3000、api :4000
 
 全站每日 Claude 預算由 `CLAUDE_DAILY_BUDGET_USD` 控制（預設 1 美元）。
 
-| 指令                                   | 說明                                            |
-| -------------------------------------- | ----------------------------------------------- |
-| `pnpm build` / `pnpm typecheck`        | 全部套件                                        |
-| `pnpm test`                            | 單元測試                                        |
-| `pnpm test:e2e`                        | API 整合測試（需要 `pnpm infra:up`）            |
-| `pnpm lint`                            | oxlint                                          |
-| `pnpm db:generate`                     | 改 `packages/db/src/schema.ts` 後產生 migration |
-| `pnpm --filter @trackport/worker eval` | 跑評測集，見 [`eval/README.md`](eval/README.md) |
+比對（第 3 週）的選用設定：
+
+- `MUSICBRAINZ_CONTACT`：填你的 email 或 repo 網址，MusicBrainz 要求每個客戶端在 User-Agent 帶聯絡方式。沒填就跳過 MusicBrainz，只用 YouTube 比對。
+- `EXTERNAL_API_MODE`：`record` 會把 Claude、YouTube、MusicBrainz 的真實回應存到 `apps/worker/fixtures/http`；之後改成 `replay` 就完全離線重播，開發與評測都不花配額。
+- `YOUTUBE_SEARCHES_PER_DAY`（預設 95）：配額預算器的每日搜尋上限，用完的任務會排到太平洋時間午夜（台北下午 4 點）後自動繼續。
+
+| 指令                                   | 說明                                                               |
+| -------------------------------------- | ------------------------------------------------------------------ |
+| `pnpm build` / `pnpm typecheck`        | 全部套件                                                           |
+| `pnpm test`                            | 單元測試                                                           |
+| `pnpm test:e2e`                        | API 整合測試（需要 `pnpm infra:up`）                               |
+| `pnpm lint`                            | oxlint                                                             |
+| `pnpm db:generate`                     | 改 `packages/db/src/schema.ts` 後產生 migration                    |
+| `pnpm db:studio`                       | 用 Drizzle Studio 瀏覽本機資料庫（`https://local.drizzle.studio`） |
+| `pnpm --filter @trackport/worker eval` | 跑評測集，見 [`eval/README.md`](eval/README.md)                    |
 
 ## API
 

@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { JobFailure } from '../errors.js';
-import { decodeEntities, songlinkUrl, YouTubeVideoSearch } from './video-search.js';
+import { describe, expect, it, vi } from 'vitest';
+import { JobFailure, QuotaExhausted } from '../errors.js';
+import { decodeEntities, parseIsoDuration, songlinkUrl, YouTubeApi } from './youtube.adapter.js';
 
-afterEach(() => vi.unstubAllGlobals());
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe('decodeEntities', () => {
   it('decodes the escapes YouTube puts in snippet titles', () => {
@@ -12,47 +12,59 @@ describe('decodeEntities', () => {
   });
 });
 
-describe('YouTubeVideoSearch', () => {
-  it('asks for one video and returns the first hit, decoded', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          items: [{ id: { videoId: 'v1' }, snippet: { title: 'A &amp; B', channelTitle: 'Ch' } }],
-        }),
-      ),
+describe('parseIsoDuration', () => {
+  it('reads the formats videos.list returns', () => {
+    expect(parseIsoDuration('PT4M29S')).toBe(269_000);
+    expect(parseIsoDuration('PT1H2M')).toBe(3_720_000);
+    expect(parseIsoDuration('P0D')).toBeNull(); // live streams
+    expect(parseIsoDuration('nonsense')).toBeNull();
+  });
+});
+
+describe('YouTubeApi', () => {
+  it('searches for up to N videos and decodes titles', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      json({
+        items: [
+          { id: { videoId: 'v1' }, snippet: { title: 'A &amp; B', channelTitle: 'Ch' } },
+          { id: {}, snippet: { title: 'a channel, not a video' } },
+        ],
+      }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    const hits = await new YouTubeApi('key', fetchFn).search('周杰倫 晴天', 5);
 
-    const hit = await new YouTubeVideoSearch('key').first('周杰倫 晴天');
-
-    const url = new URL(fetchMock.mock.calls[0]![0] as URL);
+    const url = new URL(fetchFn.mock.calls[0]![0] as URL);
+    expect(url.pathname).toBe('/youtube/v3/search');
     expect(url.searchParams.get('q')).toBe('周杰倫 晴天');
-    expect(url.searchParams.get('maxResults')).toBe('1');
-    expect(url.searchParams.get('type')).toBe('video');
-    expect(hit).toEqual({ videoId: 'v1', title: 'A & B', channel: 'Ch' });
+    expect(url.searchParams.get('maxResults')).toBe('5');
+    expect(hits).toEqual([{ videoId: 'v1', title: 'A & B', channel: 'Ch' }]);
     expect(songlinkUrl('v1')).toBe('https://song.link/y/v1');
   });
 
-  it('returns null when nothing is found, and sorts API errors into retry or fail', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [] }))));
-    await expect(new YouTubeVideoSearch('key').first('x')).resolves.toBeNull();
+  it('fetches durations for a batch of ids in one videos.list call', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(json({ items: [{ id: 'v1', contentDetails: { duration: 'PT3M' } }] }));
+    const out = await new YouTubeApi('key', fetchFn).durations(['v1', 'v2']);
+    expect(new URL(fetchFn.mock.calls[0]![0] as URL).searchParams.get('id')).toBe('v1,v2');
+    expect(out).toEqual(new Map([['v1', 180_000]]));
+  });
 
-    const respond = (status: number, reason: string) =>
-      vi.stubGlobal(
-        'fetch',
-        vi
-          .fn()
-          .mockResolvedValue(
-            new Response(JSON.stringify({ error: { errors: [{ reason }] } }), { status }),
-          ),
-      );
-    const search = () => new YouTubeVideoSearch('key').first('x');
+  it('turns a used-up quota into a wait, a bad key into a failure, and 5xx into a retry', async () => {
+    const api = (res: Response) => new YouTubeApi('key', vi.fn().mockResolvedValue(res));
+    const error = (reason: string, status: number) =>
+      json({ error: { errors: [{ reason }] } }, status);
 
-    respond(403, 'quotaExceeded');
-    await expect(search()).rejects.toMatchObject({ code: 'youtube_quota_exceeded', refund: true });
-    respond(400, 'keyInvalid');
-    await expect(search()).rejects.toMatchObject({ code: 'youtube_unavailable' });
-    respond(503, 'backendError');
-    await expect(search()).rejects.not.toBeInstanceOf(JobFailure);
+    await expect(api(error('quotaExceeded', 403)).search('x', 5)).rejects.toBeInstanceOf(
+      QuotaExhausted,
+    );
+    await expect(api(error('keyInvalid', 400)).search('x', 5)).rejects.toMatchObject({
+      code: 'youtube_unavailable',
+    });
+    const err = await api(error('backendError', 503))
+      .search('x', 5)
+      .catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(JobFailure);
+    expect(err).not.toBeInstanceOf(QuotaExhausted);
   });
 });

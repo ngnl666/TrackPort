@@ -8,7 +8,17 @@ export interface ParsedTrack {
   /** The fragment of the input this track came from */
   raw: string;
   artist: string | null;
+  /**
+   * Other names the performer is widely known by (金泰亨 -> V, Kim Taehyung). Used only to
+   * recognise the artist in video titles and channels; never shown as the artist
+   */
+  artistAliases: string[];
   title: string;
+  /**
+   * Other spellings of the title: romanized or English (丸ノ内サディスティック -> Marunouchi
+   * Sadistic). A fallback search query when YouTube finds nothing for the original title
+   */
+  titleAliases: string[];
   version: string | null;
   /** 0..1, the model's own confidence in this split */
   confidence: number;
@@ -38,7 +48,9 @@ const SYSTEM_PROMPT = `You extract songs from messy playlist text that users pas
 Record every song with the ${TOOL_NAME} tool, in the order the songs appear. For each song:
 - raw: the exact fragment of the input the song came from, copied verbatim.
 - artist: the performer as written in the input. Keep the original script and spelling; never translate or romanize (keep 周杰倫, do not change it to Jay Chou). null when the input names no artist.
+- artist_aliases: other names this performer is widely known by: stage name, English or romanized name, native-script name (for 金泰亨: V, Kim Taehyung, 뷔). At most 4. An empty list when you are not sure; never guess.
 - title: the song title as written, without the artist, track numbers, timestamps, emoji, or labels such as "Official MV", "Lyrics" or "HD".
+- title_aliases: other names the song is widely known by: its romanized title, its official English title, or its original-script title when the input gave a translation (for 丸ノ内サディスティック: Marunouchi Sadistic). At most 3. An empty list when you are not sure; never invent one.
 - version: a recording variant such as live, acoustic, remix, cover, or instrumental; null for the original recording.
 - confidence: 0 to 1, how sure you are that artist and title are split and identified correctly.
 
@@ -60,11 +72,21 @@ const RECORD_TRACKS_TOOL: Anthropic.Tool = {
           properties: {
             raw: { type: 'string' },
             artist: { type: ['string', 'null'] },
+            artist_aliases: { type: 'array', items: { type: 'string' } },
             title: { type: 'string' },
+            title_aliases: { type: 'array', items: { type: 'string' } },
             version: { type: ['string', 'null'] },
             confidence: { type: 'number' },
           },
-          required: ['raw', 'artist', 'title', 'version', 'confidence'],
+          required: [
+            'raw',
+            'artist',
+            'artist_aliases',
+            'title',
+            'title_aliases',
+            'version',
+            'confidence',
+          ],
           additionalProperties: false,
         },
       },
@@ -81,7 +103,13 @@ const ToolInput = z.object({
     z.object({
       raw: z.string().transform((s) => s.trim()),
       artist: z.string().nullable().transform(blankToNull),
+      artist_aliases: z
+        .array(z.string())
+        .transform((list) => [...new Set(list.map((a) => a.trim()).filter(Boolean))].slice(0, 4)),
       title: z.string().transform((s) => s.trim()),
+      title_aliases: z
+        .array(z.string())
+        .transform((list) => [...new Set(list.map((a) => a.trim()).filter(Boolean))].slice(0, 3)),
       version: z.string().nullable().transform(blankToNull),
       confidence: z.number().transform((n) => Math.min(1, Math.max(0, n))),
     }),
@@ -117,7 +145,13 @@ export class ClaudeTrackParser implements TrackParser {
 
     const tracks = ToolInput.parse(toolUse.input)
       .tracks.filter((t) => t.title !== '')
-      .slice(0, LIMITS.maxTracksPerJob);
+      .slice(0, LIMITS.maxTracksPerJob)
+      .map(({ artist_aliases, title_aliases, ...t }) => ({
+        ...t,
+        // A name is not an alias of itself
+        artistAliases: artist_aliases.filter((a) => a !== t.artist),
+        titleAliases: title_aliases.filter((a) => a !== t.title),
+      }));
     return { tracks, call };
   }
 

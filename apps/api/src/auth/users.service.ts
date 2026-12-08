@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { users, type Database, type User } from '@trackport/db';
-import { eq } from 'drizzle-orm';
+import { type Database, eq, type User, users } from '@trackport/db';
 import { ENV, type Env } from '../config/env.js';
 import { DB } from '../infra/tokens.js';
 import type { GoogleIdentity } from './google-oauth.service.js';

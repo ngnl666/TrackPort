@@ -1,18 +1,20 @@
-import { failures } from '../errors.js';
+import { failures, QuotaExhausted } from '../errors.js';
 
-export interface VideoHit {
+export interface VideoResult {
   videoId: string;
   title: string;
   channel: string | null;
 }
 
-export interface VideoSearch {
-  /** First result for the query, or null when YouTube finds nothing */
-  first(query: string): Promise<VideoHit | null>;
+export interface YouTubeClient {
+  /** search.list: up to `max` videos. Costs 100 units and one of the ~100 daily searches */
+  search(query: string, max: number): Promise<VideoResult[]>;
+  /** videos.list: durations in ms for up to 50 ids. Costs 1 unit */
+  durations(videoIds: string[]): Promise<Map<string, number>>;
 }
 
-/** DI token, so tests and local runs can avoid spending YouTube quota */
-export const VIDEO_SEARCH = Symbol.for('trackport.video-search');
+/** DI token, so tests swap in a fake and local runs can replay recorded responses */
+export const YOUTUBE_CLIENT = Symbol.for('trackport.youtube-client');
 
 export const youtubeUrl = (videoId: string) => `https://www.youtube.com/watch?v=${videoId}`;
 /** song.link resolves its short form directly; no API call (its public API needs a key now) */
@@ -34,48 +36,77 @@ export function decodeEntities(s: string): string {
     .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)));
 }
 
+/** ISO 8601 durations as YouTube returns them: PT4M29S, PT1H2M, P0D (live streams) */
+export function parseIsoDuration(iso: string): number | null {
+  const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso);
+  if (!m) return null;
+  const [d, h, min, s] = m.slice(1).map((v) => Number(v ?? 0));
+  const ms = (((d! * 24 + h!) * 60 + min!) * 60 + s!) * 1000;
+  return ms > 0 ? ms : null;
+}
+
 interface SearchListResponse {
   items?: { id?: { videoId?: string }; snippet?: { title?: string; channelTitle?: string } }[];
 }
+interface VideosListResponse {
+  items?: { id?: string; contentDetails?: { duration?: string } }[];
+}
 
-/**
- * YouTube Data API v3 search.list. Each call costs 100 units of the 10,000-unit daily quota
- * (about 100 searches a day), which is why week 3 adds the mapping table and a quota budgeter.
- * Week 2 deliberately takes the first result with no scoring.
- */
-export class YouTubeVideoSearch implements VideoSearch {
-  constructor(private readonly apiKey: string) {}
+/** YouTube Data API v3 over an injectable fetch (live, record or replay) */
+export class YouTubeApi implements YouTubeClient {
+  constructor(
+    private readonly apiKey: string,
+    private readonly fetchFn: typeof fetch = fetch,
+  ) {}
 
-  async first(query: string): Promise<VideoHit | null> {
-    const url = new URL('https://www.googleapis.com/youtube/v3/search');
-    url.search = new URLSearchParams({
+  async search(query: string, max: number): Promise<VideoResult[]> {
+    const body = await this.get<SearchListResponse>('search', {
       part: 'snippet',
       type: 'video',
-      maxResults: '1',
+      maxResults: String(max),
       q: query,
-      key: this.apiKey,
-    }).toString();
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) {
-      const body = await res.text();
-      const err = new Error(`YouTube search failed: ${res.status} ${body}`);
-      // Quota resets at midnight Pacific time, so retrying minutes later cannot help.
-      // Week 3 turns this into a delayed job that resumes after the reset instead of failing
-      if (res.status === 403 && /quotaExceeded|dailyLimitExceeded/.test(body)) {
-        throw failures.youtubeQuotaExceeded(err);
-      }
-      // Bad key, API not enabled for the project, key restrictions: an operator has to fix these
-      if (res.status === 400 || res.status === 403) throw failures.youtubeUnavailable(err);
-      throw err; // 5xx and the like: let BullMQ retry
+    });
+    return (body.items ?? []).flatMap((item) => {
+      const videoId = item.id?.videoId;
+      if (!videoId) return [];
+      return [
+        {
+          videoId,
+          title: decodeEntities(item.snippet?.title ?? ''),
+          channel: item.snippet?.channelTitle ? decodeEntities(item.snippet.channelTitle) : null,
+        },
+      ];
+    });
+  }
+
+  async durations(videoIds: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (videoIds.length === 0) return out;
+    const body = await this.get<VideosListResponse>('videos', {
+      part: 'contentDetails',
+      id: videoIds.slice(0, 50).join(','),
+    });
+    for (const item of body.items ?? []) {
+      const ms = parseIsoDuration(item.contentDetails?.duration ?? '');
+      if (item.id && ms !== null) out.set(item.id, ms);
     }
-    const body = (await res.json()) as SearchListResponse;
-    const item = body.items?.[0];
-    const videoId = item?.id?.videoId;
-    if (!videoId) return null;
-    return {
-      videoId,
-      title: decodeEntities(item.snippet?.title ?? ''),
-      channel: item.snippet?.channelTitle ? decodeEntities(item.snippet.channelTitle) : null,
-    };
+    return out;
+  }
+
+  private async get<T>(endpoint: string, params: Record<string, string>): Promise<T> {
+    const url = new URL(`https://www.googleapis.com/youtube/v3/${endpoint}`);
+    url.search = new URLSearchParams({ ...params, key: this.apiKey }).toString();
+    const res = await this.fetchFn(url, { signal: AbortSignal.timeout(10_000) });
+    if (res.ok) return (await res.json()) as T;
+
+    const body = await res.text();
+    const err = new Error(`YouTube ${endpoint} failed: ${res.status} ${body}`);
+    // The daily quota resets at midnight Pacific time; the job waits for it instead of failing
+    if (res.status === 403 && /quotaExceeded|dailyLimitExceeded/.test(body)) {
+      throw new QuotaExhausted('youtube', err);
+    }
+    // Bad key, API not enabled, key restrictions: an operator has to fix these
+    if (res.status === 400 || res.status === 403) throw failures.youtubeUnavailable(err);
+    throw err; // 5xx and the like: let BullMQ retry
   }
 }

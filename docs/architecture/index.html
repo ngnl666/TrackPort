@@ -632,6 +632,9 @@
     gap: 14px;
     align-items: stretch;
   }
+  .cols3.lanes {
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  }
   .lane {
     display: flex;
     flex-direction: column;
@@ -806,6 +809,103 @@
   .stat span {
     color: var(--mute);
     font-size: 14px;
+  }
+  /* Scoring tab */
+  .docfig h3.sec {
+    font-size: 16px;
+    margin: 26px 0 10px;
+  }
+  .wbar,
+  .axis {
+    display: flex;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--zedge);
+  }
+  .wseg,
+  .band {
+    padding: 10px 12px;
+    min-width: 0;
+    font-size: 14px;
+  }
+  .wseg b,
+  .band b {
+    display: block;
+    font-size: 15px;
+  }
+  .tone-ink {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .tone-red {
+    background: var(--red);
+    color: #fff;
+  }
+  .tone-mute {
+    background: var(--zone2);
+    color: var(--ink);
+  }
+  .ticks {
+    position: relative;
+    height: 22px;
+    font-size: 13px;
+    color: var(--mute);
+    font-variant-numeric: tabular-nums;
+  }
+  .ticks span {
+    position: absolute;
+    top: 4px;
+    transform: translateX(-50%);
+  }
+  .ticks span:first-child {
+    transform: none;
+  }
+  .ticks span:last-child {
+    transform: translateX(-100%);
+  }
+  .adj {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .adj .card {
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+  .delta {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-right: 6px;
+  }
+  .delta.minus {
+    color: var(--red);
+  }
+  .cases {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+  }
+  .case {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .case h4 {
+    margin: 0;
+    font-size: 15px;
+  }
+  .case dl {
+    margin: 0;
+  }
+  .case dt {
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .case dd {
+    margin: 0 0 6px;
   }
   /* SVG */
   .zone {
@@ -985,6 +1085,15 @@
       </button>
       <button class="tab" role="tab" data-view="cache" aria-controls="cache" aria-selected="false">
         三層快取
+      </button>
+      <button
+        class="tab"
+        role="tab"
+        data-view="scoring"
+        aria-controls="scoring"
+        aria-selected="false"
+      >
+        比對評分
       </button>
     </div>
     <nav class="chips" id="chips" aria-label="資料流程"></nav>
@@ -1218,6 +1327,10 @@
   <div class="doc" id="cache" role="tabpanel" hidden>
     <section class="docfig" id="cachefig" aria-label="三層快取"></section>
     <aside class="panel" id="cachepanel"></aside>
+  </div>
+  <div class="doc" id="scoring" role="tabpanel" hidden>
+    <section class="docfig" id="scorefig" aria-label="比對評分"></section>
+    <aside class="panel" id="scorepanel"></aside>
   </div>
 </div>
 
@@ -1781,13 +1894,13 @@
       $('#failfig').innerHTML = `
         <h2>錯誤怎麼分類、怎麼收尾</h2><p class="lead">${rich(R.summary)}</p>
         <div class="origin">外部呼叫或檢查失敗</div><div class="arrow">↓</div>
-        <div class="cols3">${R.lanes
+        <div class="cols3 lanes">${R.lanes
           .map(
             (l) => `<article class="card lane ${esc(l.tone)}">
               <h3>${esc(l.label)}</h3>
               <ul class="ex">${bullets(l.examples)}</ul>
               <ol class="flow">${bullets(l.steps)}</ol>
-              <div class="outcome"><span>${esc(l.outcome)}</span><span class="pill ${l.refund ? 'yes' : 'no'}">${l.refund ? '退還次數' : '不退還'}</span></div>
+              <div class="outcome"><span>${esc(l.outcome)}</span><span class="pill ${l.refund ? 'yes' : 'no'}">${l.refund === null ? '不影響額度' : l.refund ? '退還次數' : '不退還'}</span></div>
             </article>`,
           )
           .join('')}</div>
@@ -1859,9 +1972,58 @@
         <ul class="list terms">${K.rules.map((r) => `<li><b>${esc(r.title)}</b>：${rich(r.how)}</li>`).join('')}</ul>
         <div class="spacer"></div>`;
     }
+    function renderScoring() {
+      const S = A.scoring;
+      const pctW = (x) => `${Math.round(x * 1000) / 10}%`;
+      const sign = (d) => (d > 0 ? `+${d}` : `${d}`);
+      $('#scorefig').innerHTML = `
+        <h2>一個候選影片怎麼得分</h2><p class="lead">${rich(S.summary)}</p>
+        <div class="wbar">${S.weights
+          .map(
+            (w, i) =>
+              `<div class="wseg ${['tone-ink', 'tone-red', 'tone-mute'][i % 3]}" style="width:${pctW(w.weight)}"><b>${esc(w.label)} ${w.weight}</b>${rich(w.how)}</div>`,
+          )
+          .join('')}</div>
+        <div class="adj">${S.adjustments
+          .map(
+            (a) =>
+              `<div class="card"><span class="delta ${a.delta < 0 ? 'minus' : ''}">${sign(a.delta)}</span><b>${esc(a.label)}</b><br>${rich(a.how)}</div>`,
+          )
+          .join('')}</div>
+        <h3 class="sec">分數決定由誰判斷</h3>
+        <div class="axis">${S.bands
+          .map(
+            (b) =>
+              `<div class="band tone-${esc(b.tone)}" style="width:${pctW(b.to - b.from)}"><b>${esc(b.label)}</b>${rich(b.who)}</div>`,
+          )
+          .join('')}</div>
+        <div class="ticks">${[0, ...S.bands.map((b) => b.to)]
+          .map((t) => `<span style="left:${pctW(t)}">${t}</span>`)
+          .join('')}</div>
+        <h3 class="sec">實際案例</h3>
+        <div class="cases">${S.cases
+          .map(
+            (c) => `<article class="card case">
+              <h4>${esc(c.song)}</h4>
+              <dl>
+                <dt>問題</dt><dd>${rich(c.problem)}</dd>
+                <dt>修正前</dt><dd>${rich(c.before)}</dd>
+                <dt>修正後</dt><dd>${rich(c.after)}</dd>
+              </dl>
+              <span class="pill yes" style="align-self:flex-start">由${esc(c.decidedBy)}決定</span>
+            </article>`,
+          )
+          .join('')}</div>`;
+      $('#scorepanel').innerHTML = `
+        <h2>怎麼知道改了有變好</h2><p class="kicker">每次調整權重或門檻，都用同一份評測資料比較。</p>
+        <ul class="list terms">${S.validation.map((v) => `<li><b>${esc(v.title)}</b>：${rich(v.how)}</li>`).join('')}</ul>
+        <h3>對應檔案</h3>${fileChips(S.files)}
+        <div class="spacer"></div>`;
+    }
     renderFailures();
     renderCost();
     renderCache();
+    renderScoring();
 
     // ---- Tabs: view name -> hash. The architecture map owns every other hash (flow ids) ----
     const VIEWS = {
@@ -1871,6 +2033,7 @@
       failures: 'failures',
       cost: 'cost',
       cache: 'cache',
+      scoring: 'scoring',
     };
     const PANELS = {
       map: 'main',
@@ -1879,6 +2042,7 @@
       failures: 'failures',
       cost: 'cost',
       cache: 'cache',
+      scoring: 'scoring',
     };
     function setView(v) {
       document.body.dataset.view = v;
