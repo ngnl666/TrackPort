@@ -647,7 +647,7 @@ window.ARCH = {
         },
         {
           edge: 'worker-yt',
-          note: '如果輸入是 YouTube 歌單網址，用 `playlistItems.list` 抓影片標題（每頁 1 單位，比搜尋便宜很多）。',
+          note: '如果輸入是 YouTube 歌單網址，用 `playlistItems.list` 抓影片標題和頻道（每頁 50 支、1 單位，比搜尋便宜很多），略過已刪除和私人影片，存進 `source_payload`。每支影片寫成一行「標題 [channel: 頻道]」交給 Claude；解析出的 `raw` 對回原本那一行，記在 `job_tracks.source_video_id`。',
         },
         {
           edge: 'worker-claude',
@@ -676,6 +676,10 @@ window.ARCH = {
         {
           edge: 'worker-pgMap',
           note: '用 MusicBrainz 的標準曲目再查一次對應表：寫法不同（Jay Chou／周杰倫）也能命中。',
+        },
+        {
+          edge: 'worker-pgMap',
+          note: '來源是 YouTube 歌單時，搜尋前先評這首歌原本那支影片：分數 ≥ 0.75 直接採用並寫回對應表；0.4 到 0.75（歌詞影片、現場版）只在這次任務採用，不寫回共用的對應表；低於 0.4 才搜尋，原影片留在候選裡。',
         },
         {
           edge: 'worker-yt',
@@ -1065,7 +1069,12 @@ window.ARCH = {
           {
             name: 'match_source',
             type: 'match_source?',
-            note: '`mapping`：對應表直接命中，沒搜尋也沒呼叫 Claude；`search`：這次搜尋 YouTube 找到的。',
+            note: '`mapping`：對應表直接命中，沒搜尋也沒呼叫 Claude；`search`：這次搜尋 YouTube 找到的；`playlist`：直接用來源歌單裡的那支影片。',
+          },
+          {
+            name: 'source_video_id',
+            type: 'text?',
+            note: '來源是 YouTube 歌單時，這首歌來自哪一支影片。比對時先評這支影片，分數夠就不用搜尋。',
           },
         ],
         notes: [
@@ -1077,7 +1086,7 @@ window.ARCH = {
         id: 'track_candidates',
         group: 'job',
         x: 640,
-        y: 468,
+        y: 492,
         desc: '每首歌在目標平台找到的候選與分數。',
         columns: [
           { name: 'id', type: 'uuid', key: 'pk' },

@@ -41,6 +41,14 @@ export const failures = {
   youtubeNotConfigured: () =>
     new JobFailure('youtube_not_configured', '伺服器尚未設定 YOUTUBE_API_KEY', true),
   noTracks: () => new JobFailure('no_tracks_found', '在貼上的內容裡找不到任何歌曲', false),
+  playlistNotFound: (cause: unknown) =>
+    new JobFailure(
+      'playlist_not_found',
+      '找不到這個播放清單，或它是私人清單。請確認網址，並把清單設成公開或不公開。',
+      false,
+      cause,
+    ),
+  emptyPlaylist: () => new JobFailure('empty_playlist', '這個播放清單裡沒有可以播放的影片', false),
   refused: () => new JobFailure('parse_refused', 'AI 無法處理這段內容', false),
   /** Bad key, no credit, no permission: an operator has to fix it, retrying cannot */
   claudeUnavailable: (cause: unknown) =>

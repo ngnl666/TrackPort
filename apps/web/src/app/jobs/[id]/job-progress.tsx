@@ -240,6 +240,11 @@ export function JobProgress({
   }
   const toReview = tracks.filter((t) => t.status === 'needs_review').length;
   const fromMapping = tracks.filter((t) => t.youtube?.source === 'mapping').length;
+  const fromPlaylist = tracks.filter((t) => t.youtube?.source === 'playlist').length;
+  const noSearch = [
+    fromMapping > 0 && `${fromMapping} 首來自對應表`,
+    fromPlaylist > 0 && `${fromPlaylist} 首直接用原清單的影片`,
+  ].filter(Boolean);
   const pipelineDone = settled || job.status === 'exporting';
   const currentStep = STEPS.findIndex((s) => s.status === job.status);
 
@@ -302,10 +307,12 @@ export function JobProgress({
         <p aria-live="polite">
           {tracks.length > 0
             ? `${tracks.length} 首歌，已找到 ${matched} 首` +
-              (fromMapping > 0 ? `（${fromMapping} 首來自對應表，未花搜尋配額）` : '')
+              (noSearch.length > 0 ? `（${noSearch.join('、')}，未花搜尋配額）` : '')
             : finished
               ? '沒有曲目'
-              : '正在解析貼上的內容…'}
+              : job.sourceType === 'youtube_playlist'
+                ? '正在讀取 YouTube 播放清單…'
+                : '正在解析貼上的內容…'}
           {connection === 'reconnecting' && !finished && (
             <span className="text-muted">（連線中…）</span>
           )}

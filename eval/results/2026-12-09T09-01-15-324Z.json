@@ -99,9 +99,7 @@
       "expected": {
         "artist": "周杰倫",
         "title": "晴天",
-        "youtubeIds": [
-          "DYptgVvkVLQ"
-        ]
+        "youtubeIds": ["DYptgVvkVLQ"]
       },
       "parsed": {
         "artist": "周杰倫",
@@ -123,9 +121,7 @@
       "expected": {
         "artist": "告五人",
         "title": "愛人錯過",
-        "youtubeIds": [
-          "6D79CYTxvOM"
-        ]
+        "youtubeIds": ["6D79CYTxvOM"]
       },
       "parsed": {
         "artist": "告五人",
@@ -147,9 +143,7 @@
       "expected": {
         "artist": "蘇打綠",
         "title": "小情歌",
-        "youtubeIds": [
-          "1205I77ovXo"
-        ]
+        "youtubeIds": ["1205I77ovXo"]
       },
       "parsed": {
         "artist": "蘇打綠",
@@ -171,9 +165,7 @@
       "expected": {
         "artist": "五月天",
         "title": "倔強",
-        "youtubeIds": [
-          "R2s-H_crYkc"
-        ]
+        "youtubeIds": ["R2s-H_crYkc"]
       },
       "parsed": {
         "artist": "五月天",
@@ -195,9 +187,7 @@
       "expected": {
         "artist": "林俊傑",
         "title": "江南",
-        "youtubeIds": [
-          "G97_rOdHcnY"
-        ]
+        "youtubeIds": ["G97_rOdHcnY"]
       },
       "parsed": {
         "artist": "林俊傑",
@@ -219,9 +209,7 @@
       "expected": {
         "artist": "鄧紫棋",
         "title": "光年之外",
-        "youtubeIds": [
-          "T4SimnaiktU"
-        ]
+        "youtubeIds": ["T4SimnaiktU"]
       },
       "parsed": {
         "artist": "邓紫棋",
@@ -243,9 +231,7 @@
       "expected": {
         "artist": "陳奕迅",
         "title": "富士山下",
-        "youtubeIds": [
-          "ghnT1uOwfrY"
-        ]
+        "youtubeIds": ["ghnT1uOwfrY"]
       },
       "parsed": {
         "artist": "陳奕迅",
@@ -267,9 +253,7 @@
       "expected": {
         "artist": "張惠妹",
         "title": "聽海",
-        "youtubeIds": [
-          "mLk61pfiHQ0"
-        ]
+        "youtubeIds": ["mLk61pfiHQ0"]
       },
       "parsed": {
         "artist": "張惠妹",
@@ -291,9 +275,7 @@
       "expected": {
         "artist": "茄子蛋",
         "title": "浪子回頭",
-        "youtubeIds": [
-          "x3bDhtuC5yk"
-        ]
+        "youtubeIds": ["x3bDhtuC5yk"]
       },
       "parsed": {
         "artist": "茄子蛋",
@@ -315,9 +297,7 @@
       "expected": {
         "artist": "草東沒有派對",
         "title": "大風吹",
-        "youtubeIds": [
-          "HqmpIQ9l-uA"
-        ]
+        "youtubeIds": ["HqmpIQ9l-uA"]
       },
       "parsed": {
         "artist": "草東沒有派對",
@@ -339,9 +319,7 @@
       "expected": {
         "artist": "盧廣仲",
         "title": "魚仔",
-        "youtubeIds": [
-          "ybfWYpYhTQQ"
-        ]
+        "youtubeIds": ["ybfWYpYhTQQ"]
       },
       "parsed": {
         "artist": "盧廣仲",
@@ -363,9 +341,7 @@
       "expected": {
         "artist": "伍佰",
         "title": "突然的自我",
-        "youtubeIds": [
-          "CT-P8-D8CC0"
-        ]
+        "youtubeIds": ["CT-P8-D8CC0"]
       },
       "parsed": {
         "artist": "伍佰 & China Blue",
@@ -387,9 +363,7 @@
       "expected": {
         "artist": "田馥甄",
         "title": "小幸運",
-        "youtubeIds": [
-          "GCgvpwLNvtY"
-        ]
+        "youtubeIds": ["GCgvpwLNvtY"]
       },
       "parsed": {
         "artist": "Hebe",
@@ -411,9 +385,7 @@
       "expected": {
         "artist": "李宗盛",
         "title": "山丘",
-        "youtubeIds": [
-          "rVEMTxg_LrU"
-        ]
+        "youtubeIds": ["rVEMTxg_LrU"]
       },
       "parsed": {
         "artist": "李宗盛",
@@ -435,9 +407,7 @@
       "expected": {
         "artist": "孫燕姿",
         "title": "遇見",
-        "youtubeIds": [
-          "m4nu_F_9dWU"
-        ]
+        "youtubeIds": ["m4nu_F_9dWU"]
       },
       "parsed": {
         "artist": "孫燕姿",
@@ -459,9 +429,7 @@
       "expected": {
         "artist": "蔡依林",
         "title": "怪美的",
-        "youtubeIds": [
-          "-wIHmPAvMBo"
-        ]
+        "youtubeIds": ["-wIHmPAvMBo"]
       },
       "parsed": {
         "artist": "蔡依林",
@@ -483,9 +451,7 @@
       "expected": {
         "artist": "韋禮安",
         "title": "如果可以",
-        "youtubeIds": [
-          "8MG--WuNW1Y"
-        ]
+        "youtubeIds": ["8MG--WuNW1Y"]
       },
       "parsed": {
         "artist": "韋禮安",
@@ -507,9 +473,7 @@
       "expected": {
         "artist": "薛之謙",
         "title": "演員",
-        "youtubeIds": [
-          "XaN3kUz4KSw"
-        ]
+        "youtubeIds": ["XaN3kUz4KSw"]
       },
       "parsed": {
         "artist": "薛之谦",
@@ -531,9 +495,7 @@
       "expected": {
         "artist": "落日飛車",
         "title": "My Jinji",
-        "youtubeIds": [
-          "5xwFCtDc0fI"
-        ]
+        "youtubeIds": ["5xwFCtDc0fI"]
       },
       "parsed": {
         "artist": "落日飛車",
@@ -555,9 +517,7 @@
       "expected": {
         "artist": "張學友",
         "title": "吻別",
-        "youtubeIds": [
-          "L3xC-dlVS5c"
-        ]
+        "youtubeIds": ["L3xC-dlVS5c"]
       },
       "parsed": {
         "artist": "張學友",
@@ -579,9 +539,7 @@
       "expected": {
         "artist": "Queen",
         "title": "Bohemian Rhapsody",
-        "youtubeIds": [
-          "fJ9rUzIMcZQ"
-        ]
+        "youtubeIds": ["fJ9rUzIMcZQ"]
       },
       "parsed": {
         "artist": "Queen",
@@ -603,9 +561,7 @@
       "expected": {
         "artist": "Ariana Grande",
         "title": "7 rings",
-        "youtubeIds": [
-          "QYh6mYIJG2Y"
-        ]
+        "youtubeIds": ["QYh6mYIJG2Y"]
       },
       "parsed": {
         "artist": "ariana grande",
@@ -627,10 +583,7 @@
       "expected": {
         "artist": "Taylor Swift",
         "title": "All Too Well (10 Minute Version) (Taylor's Version)",
-        "youtubeIds": [
-          "sRxrwjOtIag",
-          "aPnqx56V8-0"
-        ]
+        "youtubeIds": ["sRxrwjOtIag", "aPnqx56V8-0"]
       },
       "parsed": {
         "artist": "Taylor Swift",
@@ -652,9 +605,7 @@
       "expected": {
         "artist": "The Weeknd",
         "title": "Blinding Lights",
-        "youtubeIds": [
-          "4NRXx6U8ABQ"
-        ]
+        "youtubeIds": ["4NRXx6U8ABQ"]
       },
       "parsed": {
         "artist": "The Weeknd",
@@ -676,9 +627,7 @@
       "expected": {
         "artist": "Ed Sheeran",
         "title": "I Don't Care",
-        "youtubeIds": [
-          "y83x7MgzWOA"
-        ]
+        "youtubeIds": ["y83x7MgzWOA"]
       },
       "parsed": {
         "artist": "Ed Sheeran ft. Justin Bieber",
@@ -700,9 +649,7 @@
       "expected": {
         "artist": "Billie Eilish",
         "title": "bad guy",
-        "youtubeIds": [
-          "DyDfgMOUjCI"
-        ]
+        "youtubeIds": ["DyDfgMOUjCI"]
       },
       "parsed": {
         "artist": "Billie Eilish",
@@ -724,9 +671,7 @@
       "expected": {
         "artist": "Coldplay",
         "title": "Yellow",
-        "youtubeIds": [
-          "yKNxeF4KMsY"
-        ]
+        "youtubeIds": ["yKNxeF4KMsY"]
       },
       "parsed": {
         "artist": "Coldplay",
@@ -748,9 +693,7 @@
       "expected": {
         "artist": "Daft Punk",
         "title": "Get Lucky",
-        "youtubeIds": [
-          "5NV6Rdv1a3I"
-        ]
+        "youtubeIds": ["5NV6Rdv1a3I"]
       },
       "parsed": {
         "artist": "Daft Punk",
@@ -772,9 +715,7 @@
       "expected": {
         "artist": "Lady Gaga",
         "title": "Die With A Smile",
-        "youtubeIds": [
-          "kPa7bsKwL-c"
-        ]
+        "youtubeIds": ["kPa7bsKwL-c"]
       },
       "parsed": {
         "artist": "Lady Gaga, Bruno Mars",
@@ -796,9 +737,7 @@
       "expected": {
         "artist": "Imagine Dragons",
         "title": "Believer",
-        "youtubeIds": [
-          "7wtfhZwyrcc"
-        ]
+        "youtubeIds": ["7wtfhZwyrcc"]
       },
       "parsed": {
         "artist": "Imagine Dragons",
@@ -820,9 +759,7 @@
       "expected": {
         "artist": "Official髭男dism",
         "title": "Vintage",
-        "youtubeIds": [
-          "cMLTX2FClxw"
-        ]
+        "youtubeIds": ["cMLTX2FClxw"]
       },
       "parsed": {
         "artist": "鬍子男dism",
@@ -844,9 +781,7 @@
       "expected": {
         "artist": "椎名林檎",
         "title": "丸ノ内サディスティック",
-        "youtubeIds": [
-          "4tlUwgtgdZA"
-        ]
+        "youtubeIds": ["4tlUwgtgdZA"]
       },
       "parsed": {
         "artist": "椎名林檎",
@@ -868,9 +803,7 @@
       "expected": {
         "artist": "YOASOBI",
         "title": "夜に駆ける",
-        "youtubeIds": [
-          "x8VYWazR5mE"
-        ]
+        "youtubeIds": ["x8VYWazR5mE"]
       },
       "parsed": {
         "artist": "YOASOBI",
@@ -892,9 +825,7 @@
       "expected": {
         "artist": "米津玄師",
         "title": "Lemon",
-        "youtubeIds": [
-          "SX_ViT4Ra7k"
-        ]
+        "youtubeIds": ["SX_ViT4Ra7k"]
       },
       "parsed": {
         "artist": "米津玄師",
@@ -916,9 +847,7 @@
       "expected": {
         "artist": "Aimer",
         "title": "残響散歌",
-        "youtubeIds": [
-          "tLQLa6lM3Us"
-        ]
+        "youtubeIds": ["tLQLa6lM3Us"]
       },
       "parsed": {
         "artist": "Aimer",
@@ -940,9 +869,7 @@
       "expected": {
         "artist": "宇多田ヒカル",
         "title": "First Love",
-        "youtubeIds": [
-          "o1sUaVJUeB0"
-        ]
+        "youtubeIds": ["o1sUaVJUeB0"]
       },
       "parsed": {
         "artist": "宇多田光",
@@ -964,9 +891,7 @@
       "expected": {
         "artist": "King Gnu",
         "title": "白日",
-        "youtubeIds": [
-          "ony539T074w"
-        ]
+        "youtubeIds": ["ony539T074w"]
       },
       "parsed": {
         "artist": "King Gnu",
@@ -988,9 +913,7 @@
       "expected": {
         "artist": "Ado",
         "title": "うっせぇわ",
-        "youtubeIds": [
-          "Qp3b-RXtz4w"
-        ]
+        "youtubeIds": ["Qp3b-RXtz4w"]
       },
       "parsed": {
         "artist": "Ado",
@@ -1012,9 +935,7 @@
       "expected": {
         "artist": "ヨルシカ",
         "title": "ただ君に晴れ",
-        "youtubeIds": [
-          "-VKIqrvVOpo"
-        ]
+        "youtubeIds": ["-VKIqrvVOpo"]
       },
       "parsed": {
         "artist": "ヨルシカ",
@@ -1036,9 +957,7 @@
       "expected": {
         "artist": "Mrs. GREEN APPLE",
         "title": "ケセラセラ",
-        "youtubeIds": [
-          "Jy-QS27q7lA"
-        ]
+        "youtubeIds": ["Jy-QS27q7lA"]
       },
       "parsed": {
         "artist": "Mrs. GREEN APPLE",
@@ -1060,9 +979,7 @@
       "expected": {
         "artist": "金泰亨",
         "title": "Love Me Again",
-        "youtubeIds": [
-          "HYzyRHAHJl8"
-        ]
+        "youtubeIds": ["HYzyRHAHJl8"]
       },
       "parsed": {
         "artist": "金泰亨",
@@ -1084,9 +1001,7 @@
       "expected": {
         "artist": "NewJeans",
         "title": "Ditto",
-        "youtubeIds": [
-          "pSUydWEqKwE"
-        ]
+        "youtubeIds": ["pSUydWEqKwE"]
       },
       "parsed": {
         "artist": "NewJeans",
@@ -1108,9 +1023,7 @@
       "expected": {
         "artist": "BTS",
         "title": "Dynamite",
-        "youtubeIds": [
-          "gdZLi9oWNZg"
-        ]
+        "youtubeIds": ["gdZLi9oWNZg"]
       },
       "parsed": {
         "artist": "BTS",
@@ -1132,10 +1045,7 @@
       "expected": {
         "artist": "IU",
         "title": "밤편지",
-        "youtubeIds": [
-          "BzYnNdJhZQw",
-          "6744glqD6lk"
-        ]
+        "youtubeIds": ["BzYnNdJhZQw", "6744glqD6lk"]
       },
       "parsed": {
         "artist": "IU",
@@ -1157,9 +1067,7 @@
       "expected": {
         "artist": "BLACKPINK",
         "title": "마지막처럼",
-        "youtubeIds": [
-          "Amq-qlqbjYA"
-        ]
+        "youtubeIds": ["Amq-qlqbjYA"]
       },
       "parsed": {
         "artist": "BLACKPINK",
@@ -1181,9 +1089,7 @@
       "expected": {
         "artist": "Rihanna",
         "title": "Diamonds",
-        "youtubeIds": [
-          "lWA2pjMjpBs"
-        ]
+        "youtubeIds": ["lWA2pjMjpBs"]
       },
       "parsed": {
         "artist": "Robyn Fenty",
@@ -1205,11 +1111,7 @@
       "expected": {
         "artist": "Lionel Richie",
         "title": "Hello",
-        "youtubeIds": [
-          "mHONNcZbwDY",
-          "zjbrkbgKH58",
-          "U7Z0qpn_OQs"
-        ]
+        "youtubeIds": ["mHONNcZbwDY", "zjbrkbgKH58", "U7Z0qpn_OQs"]
       },
       "parsed": {
         "artist": "Lionel Richie",
@@ -1231,9 +1133,7 @@
       "expected": {
         "artist": "Billie Eilish",
         "title": "bad guy (with Justin Bieber)",
-        "youtubeIds": [
-          "eoiWhRo3A7w"
-        ]
+        "youtubeIds": ["eoiWhRo3A7w"]
       },
       "parsed": {
         "artist": "Billie Eilish",
@@ -1255,9 +1155,7 @@
       "expected": {
         "artist": "告五人",
         "title": "披星戴月的想你",
-        "youtubeIds": [
-          "VpwAq7hiij0"
-        ]
+        "youtubeIds": ["VpwAq7hiij0"]
       },
       "parsed": {
         "artist": "告五人",
@@ -1279,9 +1177,7 @@
       "expected": {
         "artist": "周杰倫",
         "title": "稻香",
-        "youtubeIds": [
-          "sHD_z90ZKV0"
-        ]
+        "youtubeIds": ["sHD_z90ZKV0"]
       },
       "parsed": {
         "artist": "周杰倫",

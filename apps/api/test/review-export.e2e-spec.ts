@@ -107,6 +107,9 @@ const fakeYouTube: YouTubeClient = {
     if (videoId === 'missing0000') return null;
     return { videoId, title: `Picked ${videoId}`, channel: 'Someone', durationMs: 200_000 };
   },
+  async playlistPage() {
+    return { items: [], nextPageToken: null };
+  },
 };
 
 /**

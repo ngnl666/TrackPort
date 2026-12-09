@@ -63,27 +63,27 @@ pnpm dev                          # web :3000、api :4000
 
 ## API
 
-| 方法與路徑                                      | 說明                                                                  |
-| ----------------------------------------------- | --------------------------------------------------------------------- |
-| `GET /health`                                   | Postgres、Redis 狀態；任一個掛掉回 503                                |
-| `GET /auth/google`、`GET /auth/google/callback` | Google 登入（只要 openid、email、profile）                            |
-| `POST /auth/logout`                             | 清除 session cookie                                                   |
-| `GET /me`                                       | 目前登入者                                                            |
-| `GET /me/usage`                                 | 本月已用、上限與重置日（台北時間換月）                                |
-| `POST /jobs`                                    | 建立轉換任務（貼上文字，最多 50 首），需要 `Idempotency-Key`；回 202  |
-| `GET /jobs/:id`                                 | 任務狀態與曲目                                                        |
-| `GET /jobs/:id/events`                          | SSE 即時進度；`?after=` 從快照的游標開始，斷線用 `Last-Event-ID` 接續 |
-| `GET /jobs/:id/tracks`                          | 每首歌與它的候選影片（人工確認頁）                                    |
-| `PATCH /jobs/:id/tracks/:trackId`               | 人工確認任何一首：選候選、貼 YouTube 網址或略過；結果寫回對應表       |
-| `POST /jobs/:id/export`                         | 匯出到 YouTube（同一個任務再匯出只補上缺少的歌）；回 202 與事件游標   |
-| `GET /jobs/:id/export/csv`                      | 匯出 CSV（含 YouTube 與 song.link 連結）                              |
-| `GET /auth/google/youtube`                      | Incremental authorization：只在匯出前要 YouTube 權限                  |
-| `POST /auth/google/youtube/disconnect`          | 撤銷 YouTube 授權並刪除 token                                         |
-| `GET /events/ping`                              | SSE 連線測試：每 2 秒一則、共 30 則                                   |
+| 方法與路徑                                      | 說明                                                                                    |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /health`                                   | Postgres、Redis 狀態；任一個掛掉回 503                                                  |
+| `GET /auth/google`、`GET /auth/google/callback` | Google 登入（只要 openid、email、profile）                                              |
+| `POST /auth/logout`                             | 清除 session cookie                                                                     |
+| `GET /me`                                       | 目前登入者                                                                              |
+| `GET /me/usage`                                 | 本月已用、上限與重置日（台北時間換月）                                                  |
+| `POST /jobs`                                    | 建立轉換任務（貼上文字或 YouTube 歌單網址，最多 50 首），需要 `Idempotency-Key`；回 202 |
+| `GET /jobs/:id`                                 | 任務狀態與曲目                                                                          |
+| `GET /jobs/:id/events`                          | SSE 即時進度；`?after=` 從快照的游標開始，斷線用 `Last-Event-ID` 接續                   |
+| `GET /jobs/:id/tracks`                          | 每首歌與它的候選影片（人工確認頁）                                                      |
+| `PATCH /jobs/:id/tracks/:trackId`               | 人工確認任何一首：選候選、貼 YouTube 網址或略過；結果寫回對應表                         |
+| `POST /jobs/:id/export`                         | 匯出到 YouTube（同一個任務再匯出只補上缺少的歌）；回 202 與事件游標                     |
+| `GET /jobs/:id/export/csv`                      | 匯出 CSV（含 YouTube 與 song.link 連結）                                                |
+| `GET /auth/google/youtube`                      | Incremental authorization：只在匯出前要 YouTube 權限                                    |
+| `POST /auth/google/youtube/disconnect`          | 撤銷 YouTube 授權並刪除 token                                                           |
+| `GET /events/ping`                              | SSE 連線測試：每 2 秒一則、共 30 則                                                     |
 
 `POST /jobs` 的錯誤：本月次數用完回 429（附重置日），全站每日 Claude 預算用完回 503；系統原因失敗的任務會自動退還次數。
 
-人工確認與匯出的設計（投票寫回、token 加密、重試不重複加歌）見 [ADR-0006](docs/adr/0006-review-write-back-and-youtube-export.md)。
+人工確認與匯出的設計（投票寫回、token 加密、重試不重複加歌）見 [ADR-0006](docs/adr/0006-review-write-back-and-youtube-export.md)；YouTube 歌單輸入（先用原影片、省下搜尋配額）見 [ADR-0007](docs/adr/0007-youtube-playlist-input.md)。
 
 ## 第 1 週上線清單
 

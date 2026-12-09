@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  parsePlaylistLink,
   quotaPeriod,
   type ApiErrorBody,
   type CreateJobRequest,
@@ -33,6 +34,15 @@ import { QuotaService } from './quota.service.js';
 type JobRow = typeof conversionJobs.$inferSelect;
 
 const apiError = (status: HttpStatus, body: ApiErrorBody) => new HttpException(body, status);
+
+/** What the worker reads back: the text, or the playlist id it will list */
+function sourcePayload(body: CreateJobRequest) {
+  if (body.sourceType === 'text') return { text: body.text };
+  const link = parsePlaylistLink(body.url);
+  // CreateJobRequest only accepts listable playlist links
+  if (!link || !('playlistId' in link)) throw new Error('unreachable: invalid playlist link');
+  return { url: body.url, playlistId: link.playlistId };
+}
 
 @Injectable()
 export class JobsService {
@@ -90,7 +100,7 @@ export class JobsService {
           .values({
             userId,
             sourceType: body.sourceType,
-            sourcePayload: { text: body.text },
+            sourcePayload: sourcePayload(body),
             targetPlatform: body.targetPlatform,
             idempotencyKey,
           })

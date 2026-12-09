@@ -21,6 +21,7 @@ import {
 } from '@trackport/db';
 import {
   CONVERSION_QUEUE,
+  failures,
   JobFailure,
   quotaDay,
   TRACK_PARSER,
@@ -57,7 +58,8 @@ const fakeParser: TrackParser = {
   async parseText(text) {
     if (text.includes('BOOM')) throw new JobFailure('test_outage', '測試用的系統錯誤', true);
     const tracks: ParsedTrack[] = text.split('\n').map((raw) => {
-      const [artist, title] = raw.split(' - ');
+      // Playlist lines end in "[channel: ...]"; raw keeps it, like the real parser
+      const [artist, title] = raw.replace(/ \[channel: [^\]]*\]$/, '').split(' - ');
       return {
         raw,
         artist: artist ?? null,
@@ -108,6 +110,26 @@ const fakeYouTube: YouTubeClient = {
   async video() {
     return null;
   },
+  async playlistPage(playlistId, pageToken) {
+    if (playlistId === 'PLe2emissing01') throw failures.playlistNotFound(new Error('404'));
+    if (playlistId === 'PLe2eempty0001') return { items: [], nextPageToken: null };
+    // Two pages, so the test also covers paging
+    return pageToken === null
+      ? {
+          items: [
+            {
+              videoId: 'plsrc000001',
+              title: `Alpha - first song ${RUN}`,
+              channel: 'Alpha - Topic',
+            },
+          ],
+          nextPageToken: 'page2',
+        }
+      : {
+          items: [{ videoId: 'plsrc000002', title: `Beta - second song ${RUN}`, channel: 'Beta' }],
+          nextPageToken: null,
+        };
+  },
 };
 
 describe('Jobs (e2e)', () => {
@@ -131,6 +153,12 @@ describe('Jobs (e2e)', () => {
       .set('Cookie', c)
       .set('Idempotency-Key', key)
       .send({ sourceType: 'text', text });
+  const postPlaylist = (url: string) =>
+    http()
+      .post('/jobs')
+      .set('Cookie', cookie)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ sourceType: 'youtube_playlist', url });
 
   async function waitForEnd(jobId: string): Promise<JobResponse> {
     for (let i = 0; i < 100; i++) {
@@ -328,6 +356,44 @@ describe('Jobs (e2e)', () => {
     await http().get(`/jobs/${jobId}/events`).set('Cookie', otherCookie).expect(404);
     await http().get(`/jobs/${jobId}/export/csv`).set('Cookie', otherCookie).expect(404);
     await http().get('/jobs/not-a-uuid').set('Cookie', cookie).expect(404);
+  });
+
+  it("reads a YouTube playlist and keeps the playlist's own videos without searching", async () => {
+    const before = searches;
+    const res = await postPlaylist(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLe2egood0001&index=2',
+    ).expect(202);
+    const job = await waitForEnd(res.body.jobId);
+    expect(job).toMatchObject({ status: 'done', sourceType: 'youtube_playlist' });
+    expect(
+      job.tracks.map((t) => [t.artist, t.title, t.youtube?.videoId, t.youtube?.source]),
+    ).toEqual([
+      ['Alpha', `first song ${RUN}`, 'plsrc000001', 'playlist'],
+      ['Beta', `second song ${RUN}`, 'plsrc000002', 'playlist'],
+    ]);
+    expect(searches).toBe(before);
+  });
+
+  it('fails a missing or empty playlist as bad input, keeping the quota slot', async () => {
+    const before = await used();
+    const missing = await waitForEnd(
+      (await postPlaylist('youtube.com/playlist?list=PLe2emissing01').expect(202)).body.jobId,
+    );
+    expect(missing).toMatchObject({ status: 'failed' });
+    expect(missing.error).toMatch(/找不到這個播放清單/);
+    const empty = await waitForEnd((await postPlaylist('PLe2eempty0001').expect(202)).body.jobId);
+    expect(empty.error).toMatch(/沒有可以播放的影片/);
+    expect(await used()).toBe(before + 2);
+  });
+
+  it('rejects playlists the API cannot read before charging anything', async () => {
+    const before = await used();
+    const mix = await postPlaylist(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ',
+    ).expect(400);
+    expect(mix.body.message).toMatch(/自動產生的合輯/);
+    await postPlaylist('https://www.youtube.com/watch?v=dQw4w9WgXcQ').expect(400);
+    expect(await used()).toBe(before);
   });
 
   it('marks a job failed and refunds the quota when the failure is on our side', async () => {

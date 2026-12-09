@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { quotaPeriod, type JobStatus } from '@trackport/contracts';
+import { LIMITS, quotaPeriod, type JobStatus } from '@trackport/contracts';
 import {
   and,
   asc,
@@ -13,16 +13,35 @@ import {
   users,
   type Database,
 } from '@trackport/db';
+import {
+  YOUTUBE_CLIENT,
+  type VideoDetails,
+  type YouTubeClient,
+} from './adapters/youtube.adapter.js';
 import { BudgetService } from './budget.service.js';
+import { linkToVideos, playlistLine } from './playlist-source.js';
 import { DB } from './config.js';
-import { failures, JobFailure } from './errors.js';
+import { failures, JobFailure, QuotaExhausted } from './errors.js';
 import { JobEventsService } from './job-events.service.js';
 import { toJobTrack } from './job-view.js';
 import { TRACK_PARSER, type LlmCallRecord, type TrackParser } from './llm/track-parser.js';
-import { MatchingEngine, type MatchContext } from './matching/matching-engine.js';
+import { MatchingEngine, type MatchContext, type QuotaBudget } from './matching/matching-engine.js';
+import { YOUTUBE_QUOTA } from './matching/quota-budget.js';
 
 type JobRow = typeof conversionJobs.$inferSelect;
 type TrackRow = typeof jobTracks.$inferSelect;
+
+/** source_payload of a youtube_playlist job; `videos` is filled once the playlist was read */
+interface PlaylistPayload {
+  url: string;
+  playlistId: string;
+  videos?: VideoDetails[];
+  /** The playlist had more playable videos than a job takes; only the first ones were kept */
+  truncated?: boolean;
+}
+
+/** Pages of 50 read at most: deleted and private entries are skipped, so read a little more */
+const MAX_PLAYLIST_PAGES = 3;
 
 /** Jobs in these states are finished for the pipeline; reviewing waits for the user */
 const SETTLED: JobStatus[] = ['done', 'failed', 'reviewing'];
@@ -43,6 +62,8 @@ export class ConversionProcessor {
     @Inject(MatchingEngine) private readonly engine: MatchingEngine,
     @Inject(BudgetService) private readonly budget: BudgetService,
     @Inject(JobEventsService) private readonly events: JobEventsService,
+    @Inject(YOUTUBE_CLIENT) private readonly youtube: YouTubeClient | null,
+    @Inject(YOUTUBE_QUOTA) private readonly quota: QuotaBudget,
   ) {}
 
   async process(jobId: string): Promise<void> {
@@ -53,7 +74,7 @@ export class ConversionProcessor {
     const isAdmin = await this.isAdmin(job.userId);
 
     await this.parse(job, isAdmin);
-    const needsReview = await this.match(job, isAdmin);
+    const needsReview = await this.match(job, isAdmin, await this.sourceVideos(job.id));
     await this.setStatus(job.id, needsReview ? 'reviewing' : 'done');
   }
 
@@ -69,11 +90,15 @@ export class ConversionProcessor {
     if (!this.parser) throw failures.parserNotConfigured();
     if (!isAdmin && (await this.budget.isExhausted())) throw failures.budgetExhausted();
 
-    const text = (job.sourcePayload as { text: string }).text;
+    const videos = job.sourceType === 'youtube_playlist' ? await this.readPlaylist(job) : null;
+    const text = videos
+      ? videos.map(playlistLine).join('\n')
+      : (job.sourcePayload as { text: string }).text;
     const { tracks, call } = await this.parser.parseText(text);
     // Record the spend before anything else can fail: the call has been billed either way
     await this.recordClaudeCall(job, 'parse_text', call);
     if (tracks.length === 0) throw failures.noTracks();
+    const sourceIds = videos ? linkToVideos(tracks, videos) : [];
 
     const rows = await this.db
       .insert(jobTracks)
@@ -88,6 +113,7 @@ export class ConversionProcessor {
           titleAliases: t.titleAliases,
           version: t.version,
           parseConfidence: t.confidence,
+          sourceVideoId: sourceIds[position] ?? null,
         })),
       )
       .onConflictDoNothing()
@@ -98,8 +124,82 @@ export class ConversionProcessor {
     });
   }
 
+  /**
+   * Reads the source playlist (1 unit per page of 50, plus 1 for durations) and saves the
+   * videos on the job, so matching can try each track's own video before searching.
+   */
+  private async readPlaylist(job: JobRow): Promise<VideoDetails[]> {
+    const youtube = this.youtube;
+    if (!youtube) throw failures.youtubeNotConfigured();
+    const payload = job.sourcePayload as PlaylistPayload;
+    const max = LIMITS.maxTracksPerJob;
+
+    const found: Omit<VideoDetails, 'durationMs'>[] = [];
+    const seen = new Set<string>();
+    let pageToken: string | null = null;
+    for (let page = 0; page < MAX_PLAYLIST_PAGES && found.length <= max; page++) {
+      const result = await this.chargeAndCall(() =>
+        youtube.playlistPage(payload.playlistId, pageToken),
+      );
+      for (const v of result.items) {
+        if (!seen.has(v.videoId)) {
+          seen.add(v.videoId);
+          found.push(v);
+        }
+      }
+      pageToken = result.nextPageToken;
+      if (!pageToken) break;
+    }
+    if (found.length === 0) throw failures.emptyPlaylist();
+
+    const kept = found.slice(0, max);
+    // Durations sharpen the rule score; the playlist works without them
+    const durations = await this.chargeAndCall(() =>
+      youtube.durations(kept.map((v) => v.videoId)),
+    ).catch(() => new Map<string, number>());
+    const videos = kept.map((v) => ({ ...v, durationMs: durations.get(v.videoId) ?? null }));
+    await this.db
+      .update(conversionJobs)
+      .set({
+        sourcePayload: {
+          ...payload,
+          videos,
+          truncated: found.length > max || pageToken !== null,
+        } satisfies PlaylistPayload,
+      })
+      .where(eq(conversionJobs.id, job.id));
+    return videos;
+  }
+
+  /** One 1-unit YouTube call, charged to the shared budget first like every other call */
+  private async chargeAndCall<T>(call: () => Promise<T>): Promise<T> {
+    if (!(await this.quota.charge({ units: 1 }))) throw new QuotaExhausted('youtube');
+    try {
+      return await call();
+    } catch (err) {
+      if (err instanceof QuotaExhausted) await this.quota.markExhausted();
+      throw err;
+    }
+  }
+
+  /** The playlist's videos by id; empty for other sources */
+  private async sourceVideos(jobId: string): Promise<Map<string, VideoDetails>> {
+    const job = await this.db.query.conversionJobs.findFirst({
+      where: eq(conversionJobs.id, jobId),
+    });
+    const videos =
+      job?.sourceType === 'youtube_playlist'
+        ? ((job.sourcePayload as PlaylistPayload).videos ?? [])
+        : [];
+    return new Map(videos.map((v) => [v.videoId, v]));
+  }
+
   /** Returns whether any track is left for manual review */
-  private async match(job: JobRow, isAdmin: boolean): Promise<boolean> {
+  private async match(
+    job: JobRow,
+    isAdmin: boolean,
+    sources: Map<string, VideoDetails>,
+  ): Promise<boolean> {
     await this.setStatus(job.id, 'matching');
     const ctx: MatchContext = {
       userId: job.userId,
@@ -113,7 +213,10 @@ export class ConversionProcessor {
       .orderBy(asc(jobTracks.position));
 
     // A QuotaExhausted thrown here leaves the remaining tracks pending; the delayed job resumes
-    for (const track of pending) await this.matchTrack(job, track, ctx);
+    for (const track of pending) {
+      const source = track.sourceVideoId ? (sources.get(track.sourceVideoId) ?? null) : null;
+      await this.matchTrack(job, track, ctx, source);
+    }
 
     const review = await this.db
       .select({ id: jobTracks.id })
@@ -123,7 +226,12 @@ export class ConversionProcessor {
     return review.length > 0;
   }
 
-  private async matchTrack(job: JobRow, track: TrackRow, ctx: MatchContext): Promise<void> {
+  private async matchTrack(
+    job: JobRow,
+    track: TrackRow,
+    ctx: MatchContext,
+    sourceVideo: VideoDetails | null,
+  ): Promise<void> {
     const result = await this.engine.match(
       {
         artist: track.artist,
@@ -131,6 +239,7 @@ export class ConversionProcessor {
         title: track.title ?? track.rawText,
         titleAliases: track.titleAliases,
         version: track.version,
+        sourceVideo,
       },
       ctx,
     );

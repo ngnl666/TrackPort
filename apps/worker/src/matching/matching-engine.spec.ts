@@ -10,6 +10,8 @@ import {
   type MatchContext,
   type QuotaBudget,
 } from './matching-engine.js';
+import { aliasKey } from './normalize.js';
+import { THRESHOLDS } from './score.js';
 
 /** The mapping table in memory: alias -> canonical, canonical -> video, mbid -> canonical */
 class MemoryMappings implements MappingStore {
@@ -75,6 +77,7 @@ function setup(opts: {
     search: vi.fn().mockResolvedValue(opts.results ?? [official, cover]),
     durations: vi.fn().mockResolvedValue(new Map([['jvr1', 269_000]])),
     video: vi.fn().mockResolvedValue(null),
+    playlistPage: vi.fn(),
   };
   const quota: QuotaBudget = {
     charge: vi.fn().mockResolvedValue(opts.quotaOk ?? true),
@@ -115,6 +118,53 @@ describe('MatchingEngine', () => {
     expect(again).toMatchObject({ status: 'matched', source: 'mapping', searched: false });
     expect(again.candidates[0]!.videoId).toBe('jvr1');
     expect(youtube.search).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a playlist source's own video without searching when the rule accepts it", async () => {
+    const { engine, youtube, mappings, ctx } = setup({});
+    const sourceVideo = { ...official, videoId: 'src1', durationMs: 269_000 };
+
+    const result = await engine.match({ ...song, sourceVideo }, ctx);
+    expect(result).toMatchObject({
+      status: 'matched',
+      decidedBy: 'rule',
+      source: 'playlist',
+      searched: false,
+    });
+    expect(result.candidates.map((c) => c.videoId)).toEqual(['src1']);
+    expect(youtube.search).not.toHaveBeenCalled();
+    // Written back like any decided match: the next request for the song stops at the table
+    expect(await mappings.findByCanonical(result.canonicalTrackId!)).toMatchObject({
+      videoId: 'src1',
+    });
+  });
+
+  it('keeps a lyric video from the playlist for this job only, without searching', async () => {
+    const { engine, youtube, mappings, ctx } = setup({});
+    const sourceVideo = {
+      videoId: 'lyr1',
+      title: '周杰倫 晴天 動態歌詞 Lyrics',
+      channel: 'Lyrics Hub',
+      durationMs: null,
+    };
+
+    const result = await engine.match({ ...song, sourceVideo }, ctx);
+    expect(result.candidates[0]!.score).toBeLessThan(THRESHOLDS.autoAccept);
+    expect(result).toMatchObject({ status: 'matched', source: 'playlist', searched: false });
+    expect(youtube.search).not.toHaveBeenCalled();
+    // Not confident enough to become everyone's answer for the song
+    expect(await mappings.findByAlias(aliasKey(song.artist, song.title))).toBeNull();
+  });
+
+  it('searches when the source video is a cover, keeping it as a candidate for review', async () => {
+    const { engine, youtube, ctx } = setup({ results: [official] });
+    const sourceVideo = { ...cover, durationMs: null };
+
+    const result = await engine.match({ ...song, sourceVideo }, ctx);
+    expect(youtube.search).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ status: 'matched', source: 'search' });
+    expect(result.candidates[result.selected!]!.videoId).toBe('jvr1');
+    expect(result.candidates.map((c) => c.videoId)).toContain('cov1');
   });
 
   it("prefers the owner's own manual pick over the shared mapping, for them only", async () => {

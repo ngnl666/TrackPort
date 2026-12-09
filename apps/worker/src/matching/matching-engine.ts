@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { MusicBrainzClient, Recording } from '../adapters/musicbrainz.adapter.js';
-import type { VideoResult, YouTubeClient } from '../adapters/youtube.adapter.js';
+import type { VideoDetails, VideoResult, YouTubeClient } from '../adapters/youtube.adapter.js';
 import { failures, QuotaExhausted } from '../errors.js';
 import type { Arbiter } from '../llm/arbiter.js';
 import type { LlmCallRecord } from '../llm/track-parser.js';
@@ -16,6 +16,11 @@ export interface TrackInput {
   /** Romanized or English titles from parsing; used for a fallback search and for scoring */
   titleAliases: string[];
   version: string | null;
+  /**
+   * The video this track came from when the source is a YouTube playlist. Tried before any
+   * search: when the rule accepts it, the track costs no search at all
+   */
+  sourceVideo?: VideoDetails | null;
 }
 
 export interface ScoredCandidate extends VideoCandidate {
@@ -23,7 +28,7 @@ export interface ScoredCandidate extends VideoCandidate {
   breakdown: ScoreBreakdown | null;
 }
 
-export type MatchSource = 'mapping' | 'search';
+export type MatchSource = 'mapping' | 'search' | 'playlist';
 
 export interface MatchResult {
   status: 'matched' | 'needs_review' | 'failed';
@@ -32,7 +37,10 @@ export interface MatchResult {
   selected: number | null;
   decidedBy: DecidedBy | null;
   canonicalTrackId: string | null;
-  /** mapping = answered by the mapping table: no YouTube search, no Claude */
+  /**
+   * mapping = answered by the mapping table: no YouTube search, no Claude.
+   * playlist = the source playlist's own video, accepted by the rule without searching
+   */
   source: MatchSource;
   searched: boolean;
 }
@@ -75,6 +83,7 @@ const MIN_JUDGE_CONFIDENCE = 0.7;
  *   0. the user's own earlier pick for the song      (free; see mapping_votes)
  *   1. mapping table by normalized artist|title      (free)
  *   2. MusicBrainz -> canonical track -> mapping table (free, 1 req/s)
+ *   2b. the source playlist's own video, unless it clearly disagrees (free)
  *   3. YouTube search, charged to the quota budget   (100 units)
  *   4. rule score; Claude only when the rule is unsure
  * Every decided match is written back, so the next request for the song stops at step 1.
@@ -109,8 +118,36 @@ export class MatchingEngine {
       if (mapped) return this.fromMapping(mapped);
     }
 
-    // 3. Search YouTube, paying from the daily budget
-    const candidates = await this.searchAndScore(track, recording);
+    // 2b. A playlist source already names the video the user listened to, and the track was
+    // parsed from its title. Keep it unless the two clearly disagree. Only a video the rule
+    // would accept on its own is written to the shared mapping table: a lyric video or a live
+    // cut is right for this user's playlist, not necessarily the best answer for everyone
+    const source = track.sourceVideo
+      ? this.score(track, recording, [{ ...track.sourceVideo, rank: 0 }])[0]!
+      : null;
+    const sourceRule = source ? decide([source.score]).kind : null;
+    if (source && (sourceRule === 'accept' || sourceRule === 'judge')) {
+      return {
+        status: 'matched',
+        candidates: [source],
+        selected: 0,
+        decidedBy: 'rule',
+        canonicalTrackId:
+          sourceRule === 'accept'
+            ? await this.saveMatch(track, key, canonicalTrackId, source, 'rule', source.score)
+            : canonicalTrackId,
+        source: 'playlist',
+        searched: false,
+      };
+    }
+
+    // 3. Search YouTube, paying from the daily budget. The source video stays a candidate, so
+    // the user can still pick it in review
+    const found = await this.searchAndScore(track, recording);
+    const candidates =
+      source && !found.some((c) => c.videoId === source.videoId)
+        ? [...found, source].sort((a, b) => b.score - a.score)
+        : found;
     const base = { candidates, canonicalTrackId, source: 'search' as const, searched: true };
     if (candidates.length === 0) {
       return { ...base, status: 'failed', selected: null, decidedBy: null };
@@ -139,26 +176,47 @@ export class MatchingEngine {
       return { ...base, status: 'needs_review', selected: 0, decidedBy: null };
     }
 
-    const chosen = candidates[selected]!;
-    canonicalTrackId ??= await this.deps.mappings.upsertCanonical({
-      mbid: null,
-      isrc: null,
-      artist: track.artist ?? '',
-      title: track.title,
-      durationMs: chosen.durationMs,
-    });
+    canonicalTrackId = await this.saveMatch(
+      track,
+      key,
+      canonicalTrackId,
+      candidates[selected]!,
+      decidedBy!,
+      confidence,
+    );
+    return { ...base, canonicalTrackId, status: 'matched', selected, decidedBy };
+  }
+
+  /** Writes a decided match back to the mapping table; returns the canonical track id */
+  private async saveMatch(
+    track: TrackInput,
+    key: string,
+    canonicalTrackId: string | null,
+    chosen: ScoredCandidate,
+    decidedBy: DecidedBy,
+    confidence: number,
+  ): Promise<string> {
+    const id =
+      canonicalTrackId ??
+      (await this.deps.mappings.upsertCanonical({
+        mbid: null,
+        isrc: null,
+        artist: track.artist ?? '',
+        title: track.title,
+        durationMs: chosen.durationMs,
+      }));
     await this.deps.mappings.save(
       {
-        canonicalTrackId,
+        canonicalTrackId: id,
         videoId: chosen.videoId,
         title: chosen.title,
         channel: chosen.channel,
         confidence,
-        source: decidedBy!,
+        source: decidedBy,
       },
       [key],
     );
-    return { ...base, canonicalTrackId, status: 'matched', selected, decidedBy };
+    return id;
   }
 
   private async userChoice(canonicalTrackId: string | null, ctx: MatchContext) {
@@ -220,16 +278,28 @@ export class MatchingEngine {
       durations = await youtube.durations(results.map((r) => r.videoId)).catch(() => durations);
     }
 
-    const query_ = {
+    return this.score(
+      track,
+      recording,
+      results.map((r, rank) => ({ ...r, durationMs: durations.get(r.videoId) ?? null, rank })),
+    );
+  }
+
+  /** Rule scores, best first */
+  private score(
+    track: TrackInput,
+    recording: Recording | null,
+    videos: VideoCandidate[],
+  ): ScoredCandidate[] {
+    const query = {
       ...track,
       // Every known name of the performer: from parsing, plus MusicBrainz when it found one
       artistAliases: [...new Set([...track.artistAliases, ...(recording?.artistNames ?? [])])],
       durationMs: recording?.durationMs ?? null,
     };
-    return results
-      .map((r, rank) => {
-        const video: VideoCandidate = { ...r, durationMs: durations.get(r.videoId) ?? null, rank };
-        const breakdown = scoreCandidate(query_, video);
+    return videos
+      .map((video) => {
+        const breakdown = scoreCandidate(query, video);
         return { ...video, score: breakdown.score, breakdown };
       })
       .sort((a, b) => b.score - a.score);

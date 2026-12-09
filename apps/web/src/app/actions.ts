@@ -1,6 +1,11 @@
 'use server';
 
-import { ApiErrorBody, CreateJobRequest, CreateJobResponse } from '@trackport/contracts';
+import {
+  ApiErrorBody,
+  CreateJobRequest,
+  CreateJobResponse,
+  parsePlaylistLink,
+} from '@trackport/contracts';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { API_URL } from '@/lib/api';
@@ -21,11 +26,13 @@ export async function createJob(
   const cookieHeader = (await cookies()).toString();
   if (!cookieHeader) return { error: '請先登入' };
 
-  const body = CreateJobRequest.safeParse({
-    sourceType: 'text',
-    text: formData.get('text'),
-    targetPlatform: 'youtube',
-  });
+  const text = String(formData.get('text') ?? '');
+  // A lone playlist link means "read this playlist"; anything else is a pasted list
+  const body = CreateJobRequest.safeParse(
+    parsePlaylistLink(text)
+      ? { sourceType: 'youtube_playlist', url: text, targetPlatform: 'youtube' }
+      : { sourceType: 'text', text, targetPlatform: 'youtube' },
+  );
   if (!body.success) return { error: body.error.issues[0]?.message ?? '內容格式不正確' };
 
   const key = String(formData.get('idempotencyKey') ?? '');

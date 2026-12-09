@@ -3,6 +3,7 @@ import { JobFailure, QuotaExhausted } from '../errors.js';
 import {
   decodeEntities,
   parseIsoDuration,
+  parsePlaylistLink,
   parseVideoId,
   songlinkUrl,
   YouTubeApi,
@@ -48,6 +49,41 @@ describe('parseVideoId', () => {
   });
 });
 
+describe('parsePlaylistLink', () => {
+  const id = 'PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf';
+
+  it('finds the playlist in the links people copy', () => {
+    for (const input of [
+      `https://www.youtube.com/playlist?list=${id}`,
+      `youtube.com/playlist?list=${id}&si=abc`,
+      `https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=${id}&index=3`,
+      `https://music.youtube.com/playlist?list=${id}`,
+      `  ${id}  `,
+    ]) {
+      expect(parsePlaylistLink(input), input).toEqual({ playlistId: id });
+    }
+    const album = 'OLAK5uy_kZ3NFhYp8-hbQ4KlSRcEWXFjjvQNBMDWE';
+    expect(parsePlaylistLink(`https://music.youtube.com/playlist?list=${album}`)).toEqual({
+      playlistId: album,
+    });
+  });
+
+  it('flags playlists the API cannot read, and ignores everything else', () => {
+    for (const list of ['RDdQw4w9WgXcQ', 'LL', 'WL']) {
+      const url = `https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=${list}`;
+      expect(parsePlaylistLink(url), url).toEqual({ unsupported: true });
+    }
+    for (const input of [
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      `https://example.com/playlist?list=${id}`,
+      `周杰倫 - 晴天\nhttps://www.youtube.com/playlist?list=${id}`,
+      'PLAYLIST of my favourite songs',
+    ]) {
+      expect(parsePlaylistLink(input), input).toBeNull();
+    }
+  });
+});
+
 describe('parseIsoDuration', () => {
   it('reads the formats videos.list returns', () => {
     expect(parseIsoDuration('PT4M29S')).toBe(269_000);
@@ -84,6 +120,47 @@ describe('YouTubeApi', () => {
     const out = await new YouTubeApi('key', fetchFn).durations(['v1', 'v2']);
     expect(new URL(fetchFn.mock.calls[0]![0] as URL).searchParams.get('id')).toBe('v1,v2');
     expect(out).toEqual(new Map([['v1', 180_000]]));
+  });
+
+  it('reads one playlist page, skipping deleted and private entries', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      json({
+        nextPageToken: 'next',
+        items: [
+          {
+            snippet: {
+              title: 'Rock &amp; Roll',
+              videoOwnerChannelTitle: 'Band - Topic',
+              resourceId: { videoId: 'v1' },
+            },
+          },
+          { snippet: { title: 'Deleted video', resourceId: { videoId: 'v2' } } },
+          { snippet: { title: 'Private video', resourceId: { videoId: 'v3' } } },
+        ],
+      }),
+    );
+    const page = await new YouTubeApi('key', fetchFn).playlistPage('PLx', 'tok');
+
+    const url = new URL(fetchFn.mock.calls[0]![0] as URL);
+    expect(url.pathname).toBe('/youtube/v3/playlistItems');
+    expect(url.searchParams.get('playlistId')).toBe('PLx');
+    expect(url.searchParams.get('pageToken')).toBe('tok');
+    expect(page).toEqual({
+      items: [{ videoId: 'v1', title: 'Rock & Roll', channel: 'Band - Topic' }],
+      nextPageToken: 'next',
+    });
+  });
+
+  it("fails a missing or private playlist as the user's input, not as an outage", async () => {
+    const api = (res: Response) => new YouTubeApi('key', vi.fn().mockResolvedValue(res));
+    for (const [reason, status] of [
+      ['playlistNotFound', 404],
+      ['playlistItemsNotAccessible', 403],
+    ] as const) {
+      await expect(
+        api(json({ error: { errors: [{ reason }] } }, status)).playlistPage('PLx', null),
+      ).rejects.toMatchObject({ code: 'playlist_not_found', refund: false });
+    }
   });
 
   it('turns a used-up quota into a wait, a bad key into a failure, and 5xx into a retry', async () => {

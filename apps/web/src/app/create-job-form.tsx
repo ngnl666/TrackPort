@@ -1,6 +1,6 @@
 'use client';
 
-import { LIMITS } from '@trackport/contracts';
+import { LIMITS, parsePlaylistLink, UNSUPPORTED_PLAYLIST_MESSAGE } from '@trackport/contracts';
 import { useActionState, useState } from 'react';
 import { createJob, type CreateJobState } from './actions';
 
@@ -8,7 +8,9 @@ const PLACEHOLDER = `每行一首，格式不拘，例如：
 周杰倫 - 晴天
 告五人《愛人錯過》
 Bohemian Rhapsody / Queen
-03:15 YOASOBI 夜に駆ける (Official MV)`;
+03:15 YOASOBI 夜に駆ける (Official MV)
+
+也可以只貼一個 YouTube 播放清單網址`;
 
 const initialState: CreateJobState = { error: null };
 
@@ -19,7 +21,9 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [text, setText] = useState('');
   const lines = text.split('\n').filter((l) => l.trim() !== '').length;
-  const tooMany = lines > LIMITS.maxTracksPerJob;
+  const playlist = parsePlaylistLink(text);
+  const unsupported = !!playlist && 'unsupported' in playlist;
+  const tooMany = !playlist && lines > LIMITS.maxTracksPerJob;
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
@@ -40,12 +44,16 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
         className="rounded-md border border-border bg-background px-3 py-2 font-mono text-sm disabled:opacity-50"
       />
       <div className="flex items-center justify-between gap-4 text-sm">
-        <span className={tooMany ? 'text-red-600' : 'text-muted'} aria-live="polite">
-          {lines} / {LIMITS.maxTracksPerJob} 行
+        <span className={tooMany || unsupported ? 'text-red-600' : 'text-muted'} aria-live="polite">
+          {unsupported
+            ? UNSUPPORTED_PLAYLIST_MESSAGE
+            : playlist
+              ? `YouTube 播放清單：會讀取前 ${LIMITS.maxTracksPerJob} 支可播放的影片`
+              : `${lines} / ${LIMITS.maxTracksPerJob} 行`}
         </span>
         <button
           type="submit"
-          disabled={disabled || pending || lines === 0 || tooMany}
+          disabled={disabled || pending || lines === 0 || tooMany || unsupported}
           className="rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-90 disabled:opacity-50"
         >
           {pending ? '建立中…' : '開始轉換'}

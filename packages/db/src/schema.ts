@@ -45,7 +45,7 @@ export const trackStatus = pgEnum('track_status', [
 export const decidedBy = pgEnum('decided_by', ['rule', 'llm', 'user']);
 export const llmPurpose = pgEnum('llm_purpose', ['parse_text', 'parse_image', 'judge']);
 /** How a track was matched: the mapping table (no search, no Claude) or a YouTube search */
-export const matchSource = pgEnum('match_source', ['mapping', 'search']);
+export const matchSource = pgEnum('match_source', ['mapping', 'search', 'playlist']);
 export const cacheLayer = pgEnum('cache_layer', ['none', 'mapping', 'semantic', 'exact_image']);
 
 /** Users (Google sign-in) and their monthly job quota */
@@ -157,6 +157,8 @@ export const jobTracks = pgTable(
       onDelete: 'set null',
     }),
     matchSource: matchSource('match_source'),
+    /** For a YouTube playlist source: the video this track came from, tried before searching */
+    sourceVideoId: text('source_video_id'),
   },
   (t) => [unique('job_tracks_job_position_uq').on(t.jobId, t.position)],
 );

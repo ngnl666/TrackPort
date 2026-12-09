@@ -10,6 +10,12 @@ export interface VideoDetails extends VideoResult {
   durationMs: number | null;
 }
 
+export interface PlaylistPage {
+  /** Playable videos only: deleted and private entries are left out */
+  items: VideoResult[];
+  nextPageToken: string | null;
+}
+
 export interface YouTubeClient {
   /** search.list: up to `max` videos. Costs 100 units and one of the ~100 daily searches */
   search(query: string, max: number): Promise<VideoResult[]>;
@@ -17,10 +23,15 @@ export interface YouTubeClient {
   durations(videoIds: string[]): Promise<Map<string, number>>;
   /** videos.list with title and channel, for a video the user pasted. Null if it does not exist. 1 unit */
   video(videoId: string): Promise<VideoDetails | null>;
+  /**
+   * playlistItems.list: one page (up to 50 entries) of a playlist. 1 unit. Throws
+   * failures.playlistNotFound for a missing or private playlist
+   */
+  playlistPage(playlistId: string, pageToken: string | null): Promise<PlaylistPage>;
 }
 
 /** Shared with the web app, which checks a pasted link before sending it */
-export { parseVideoId } from '@trackport/contracts';
+export { parsePlaylistLink, parseVideoId } from '@trackport/contracts';
 
 /** DI token, so tests swap in a fake and local runs can replay recorded responses */
 export const YOUTUBE_CLIENT = Symbol.for('trackport.youtube-client');
@@ -56,6 +67,17 @@ export function parseIsoDuration(iso: string): number | null {
 
 interface SearchListResponse {
   items?: { id?: { videoId?: string }; snippet?: { title?: string; channelTitle?: string } }[];
+}
+interface PlaylistItemsResponse {
+  nextPageToken?: string;
+  items?: {
+    snippet?: {
+      title?: string;
+      /** Missing for deleted and private videos */
+      videoOwnerChannelTitle?: string;
+      resourceId?: { videoId?: string };
+    };
+  }[];
 }
 interface VideosListResponse {
   items?: {
@@ -121,6 +143,30 @@ export class YouTubeApi implements YouTubeClient {
     };
   }
 
+  async playlistPage(playlistId: string, pageToken: string | null): Promise<PlaylistPage> {
+    const body = await this.get<PlaylistItemsResponse>('playlistItems', {
+      part: 'snippet',
+      playlistId,
+      maxResults: '50',
+      ...(pageToken && { pageToken }),
+    });
+    return {
+      items: (body.items ?? []).flatMap(({ snippet }) => {
+        const videoId = snippet?.resourceId?.videoId;
+        // "Deleted video" / "Private video" entries have no owner channel and cannot be played
+        if (!videoId || !snippet?.videoOwnerChannelTitle) return [];
+        return [
+          {
+            videoId,
+            title: decodeEntities(snippet.title ?? ''),
+            channel: decodeEntities(snippet.videoOwnerChannelTitle),
+          },
+        ];
+      }),
+      nextPageToken: body.nextPageToken ?? null,
+    };
+  }
+
   private async get<T>(endpoint: string, params: Record<string, string>): Promise<T> {
     const url = new URL(`https://www.googleapis.com/youtube/v3/${endpoint}`);
     url.search = new URLSearchParams({ ...params, key: this.apiKey }).toString();
@@ -132,6 +178,13 @@ export class YouTubeApi implements YouTubeClient {
     // The daily quota resets at midnight Pacific time; the job waits for it instead of failing
     if (res.status === 403 && /quotaExceeded|dailyLimitExceeded/.test(body)) {
       throw new QuotaExhausted('youtube', err);
+    }
+    // A wrong link or a private playlist: the user has to fix the input
+    if (
+      endpoint === 'playlistItems' &&
+      (res.status === 404 || /playlistNotFound|playlistItemsNotAccessible/.test(body))
+    ) {
+      throw failures.playlistNotFound(err);
     }
     // Bad key, API not enabled, key restrictions: an operator has to fix these
     if (res.status === 400 || res.status === 403) throw failures.youtubeUnavailable(err);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LIMITS } from './limits.js';
+import { parsePlaylistLink } from './youtube.js';
 
 export const JobStatus = z.enum([
   'queued',
@@ -20,19 +21,38 @@ export type TargetPlatform = z.infer<typeof TargetPlatform>;
 
 const nonEmptyLines = (text: string) => text.split(/\r?\n/).filter((l) => l.trim() !== '').length;
 
-/** POST /jobs body. Pasted text only for now; screenshots arrive in week 5 */
-export const CreateJobRequest = z.object({
-  sourceType: z.literal('text'),
-  text: z
-    .string()
-    .trim()
-    .min(1, '請貼上至少一首歌')
-    .max(LIMITS.maxSourceTextLength, `內容太長，最多 ${LIMITS.maxSourceTextLength} 字`)
-    .refine((t) => nonEmptyLines(t) <= LIMITS.maxTracksPerJob, {
-      message: `一次最多 ${LIMITS.maxTracksPerJob} 首歌`,
-    }),
-  targetPlatform: TargetPlatform.default('youtube'),
-});
+export const UNSUPPORTED_PLAYLIST_MESSAGE =
+  '這種清單無法讀取（自動產生的合輯、喜歡的影片、稍後觀看）。請改用公開或不公開的播放清單。';
+
+/** POST /jobs body: pasted text, or a YouTube playlist link. Screenshots arrive in week 5 */
+export const CreateJobRequest = z.discriminatedUnion('sourceType', [
+  z.object({
+    sourceType: z.literal('text'),
+    text: z
+      .string()
+      .trim()
+      .min(1, '請貼上至少一首歌')
+      .max(LIMITS.maxSourceTextLength, `內容太長，最多 ${LIMITS.maxSourceTextLength} 字`)
+      .refine((t) => nonEmptyLines(t) <= LIMITS.maxTracksPerJob, {
+        message: `一次最多 ${LIMITS.maxTracksPerJob} 首歌`,
+      }),
+    targetPlatform: TargetPlatform.default('youtube'),
+  }),
+  z.object({
+    sourceType: z.literal('youtube_playlist'),
+    url: z
+      .string()
+      .trim()
+      .max(500)
+      .superRefine((url, ctx) => {
+        const link = parsePlaylistLink(url);
+        if (!link) ctx.addIssue({ code: 'custom', message: '請貼上 YouTube 播放清單網址' });
+        else if ('unsupported' in link)
+          ctx.addIssue({ code: 'custom', message: UNSUPPORTED_PLAYLIST_MESSAGE });
+      }),
+    targetPlatform: TargetPlatform.default('youtube'),
+  }),
+]);
 export type CreateJobRequest = z.infer<typeof CreateJobRequest>;
 
 /** Sent as the Idempotency-Key header; the web form generates one per submission */
@@ -47,7 +67,8 @@ export type CreateJobResponse = z.infer<typeof CreateJobResponse>;
 
 export const DecidedBy = z.enum(['rule', 'llm', 'user']);
 export type DecidedBy = z.infer<typeof DecidedBy>;
-export const MatchSource = z.enum(['mapping', 'search']);
+/** playlist = the video the track came from in the source YouTube playlist; no search needed */
+export const MatchSource = z.enum(['mapping', 'search', 'playlist']);
 export type MatchSource = z.infer<typeof MatchSource>;
 
 export const JobTrack = z.object({
