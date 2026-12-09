@@ -47,4 +47,21 @@ export const failures = {
     new JobFailure('claude_unavailable', 'AI 服務目前無法使用，請稍後再試', true, cause),
   youtubeUnavailable: (cause: unknown) =>
     new JobFailure('youtube_unavailable', 'YouTube 搜尋目前無法使用，請稍後再試', true, cause),
+  /** Revoked, expired (7 days while the OAuth app is in Testing) or missing the YouTube scope */
+  youtubeReauthorize: (cause?: unknown) =>
+    new JobFailure(
+      'youtube_reauthorize',
+      'YouTube 授權已失效，請重新連結 YouTube 帳號',
+      false,
+      cause,
+    ),
+  youtubeNoChannel: (cause: unknown) =>
+    new JobFailure(
+      'youtube_no_channel',
+      '這個 Google 帳號還沒有 YouTube 頻道，請先到 YouTube 建立頻道',
+      false,
+      cause,
+    ),
+  exportUnavailable: (cause: unknown) =>
+    new JobFailure('export_unavailable', 'YouTube 匯出目前無法使用，請稍後再試', false, cause),
 };

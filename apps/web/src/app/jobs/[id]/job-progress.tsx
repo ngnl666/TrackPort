@@ -3,12 +3,18 @@
 import {
   isTerminalStatus,
   JobEvent,
+  parseVideoId,
   type JobResponse,
   type JobStatus,
   type JobTrack,
+  type ReviewCandidate,
+  type ReviewTrackRequest,
 } from '@trackport/contracts';
-import { useEffect, useReducer } from 'react';
+import { startTransition, useEffect, useOptimistic, useReducer, useState } from 'react';
 import { API_URL, csvUrl } from '@/lib/api';
+import { loadReviewTracks, reviewTrack, startExport } from './actions';
+import { ExportPanel, type ExportProgress } from './export-panel';
+import { ReviewList } from './review-list';
 
 const STEPS: { status: JobStatus; label: string }[] = [
   { status: 'queued', label: '排隊中' },
@@ -17,26 +23,26 @@ const STEPS: { status: JobStatus; label: string }[] = [
   { status: 'done', label: '完成' },
 ];
 
-/** How the selected video was decided, shown next to each matched track */
-const DECIDED_LABEL = { rule: '規則比對', llm: 'AI 判斷', user: '人工確認' } as const;
-
-const TRACK_LABEL: Record<JobTrack['status'], string> = {
-  pending: '等待中',
-  matched: '已找到',
-  needs_review: '待確認',
-  skipped: '略過',
-  failed: '找不到',
-};
+type Candidates = Record<string, ReviewCandidate[]>;
 
 interface State {
   job: JobResponse;
+  /** Candidates per track, loaded once the pipeline settles */
+  candidates: Candidates | null;
   connection: 'live' | 'reconnecting' | 'closed';
   /** Set while the job waits for the YouTube quota to reset */
   waitingUntil: string | null;
+  /** Open the SSE stream after this event id; null = no stream needed */
+  streamAfter: string | null;
+  exportProgress: ExportProgress | null;
 }
 
 type Action =
-  { kind: 'event'; event: JobEvent } | { kind: 'connection'; value: State['connection'] };
+  | { kind: 'event'; event: JobEvent }
+  | { kind: 'connection'; value: State['connection'] }
+  | { kind: 'candidates'; value: Candidates }
+  | { kind: 'reviewed'; track: JobTrack; candidates: ReviewCandidate[]; jobStatus: JobStatus }
+  | { kind: 'exportStarted'; cursor: string };
 
 function upsertTrack(tracks: JobTrack[], track: JobTrack): JobTrack[] {
   const rest = tracks.filter((t) => t.id !== track.id);
@@ -44,69 +50,195 @@ function upsertTrack(tracks: JobTrack[], track: JobTrack): JobTrack[] {
 }
 
 function reducer(state: State, action: Action): State {
-  if (action.kind === 'connection') return { ...state, connection: action.value };
-  const { event } = action;
   const job = state.job;
+  switch (action.kind) {
+    case 'connection':
+      return { ...state, connection: action.value };
+    case 'candidates':
+      return { ...state, candidates: action.value };
+    case 'reviewed':
+      return {
+        ...state,
+        job: { ...job, status: action.jobStatus, tracks: upsertTrack(job.tracks, action.track) },
+        candidates: { ...state.candidates, [action.track.id]: action.candidates },
+      };
+    case 'exportStarted':
+      return {
+        ...state,
+        job: { ...job, status: 'exporting', exportError: null },
+        streamAfter: action.cursor,
+        exportProgress: null,
+      };
+    case 'event':
+      break;
+  }
+  const { event } = action;
   switch (event.type) {
-    case 'status':
+    case 'status': {
+      const settled = isTerminalStatus(event.status);
       return {
         ...state,
         waitingUntil: null,
+        streamAfter: settled ? null : state.streamAfter,
+        connection: settled ? 'closed' : state.connection,
         job: { ...job, status: event.status, error: event.error },
       };
+    }
     case 'waiting':
       return { ...state, waitingUntil: event.until };
     case 'tracks':
       return { ...state, job: { ...job, tracks: event.tracks.reduce(upsertTrack, job.tracks) } };
     case 'track':
       return { ...state, job: { ...job, tracks: upsertTrack(job.tracks, event.track) } };
+    case 'export':
+      return {
+        ...state,
+        exportProgress: event,
+        job: {
+          ...job,
+          playlistUrl: event.playlistUrl ?? job.playlistUrl,
+          ...(event.state === 'done' && {
+            exportedAt: new Date().toISOString(),
+            exportError: null,
+          }),
+          ...(event.state === 'failed' && { exportError: event.error }),
+        },
+      };
   }
 }
 
-export function JobProgress({ initial }: { initial: JobResponse }) {
-  const [{ job, connection, waitingUntil }, dispatch] = useReducer(reducer, {
+/** What the row shows right away, before the API confirms (React rolls it back on failure) */
+function optimisticTrack(
+  track: JobTrack,
+  request: ReviewTrackRequest,
+  candidates: ReviewCandidate[],
+): JobTrack {
+  if (request.action === 'skip') return { ...track, status: 'skipped' };
+  const picked =
+    request.action === 'select'
+      ? candidates.find((c) => c.id === request.candidateId)
+      : candidates.find((c) => c.videoId === parseVideoId(request.video));
+  const videoId = picked?.videoId ?? parseVideoId(request.action === 'video' ? request.video : '');
+  if (!videoId) return track;
+  return {
+    ...track,
+    status: 'matched',
+    youtube: {
+      videoId,
+      title: picked?.title ?? '正在讀取影片資訊…',
+      channel: picked?.channel ?? null,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      score: picked?.score ?? 0,
+      decidedBy: 'user',
+      source: 'search',
+    },
+    songlinkUrl: `https://song.link/y/${videoId}`,
+  };
+}
+
+export function JobProgress({
+  initial,
+  initialCandidates,
+  youtubeConnected,
+  youtubeOutcome,
+}: {
+  initial: JobResponse;
+  initialCandidates: Candidates | null;
+  youtubeConnected: boolean;
+  youtubeOutcome: string | null;
+}) {
+  const [state, dispatch] = useReducer(reducer, {
     job: initial,
+    candidates: initialCandidates,
     connection: isTerminalStatus(initial.status) ? 'closed' : 'reconnecting',
     waitingUntil: null,
+    // Only what happened after the server snapshot; '0' when the job had no events yet
+    streamAfter: isTerminalStatus(initial.status) ? null : (initial.eventsCursor ?? '0'),
+    exportProgress: null,
   });
+  const { job, candidates, connection, waitingUntil, streamAfter, exportProgress } = state;
+  const [tracks, applyOptimistic] = useOptimistic(job.tracks, upsertTrack);
+  const [reviewError, setReviewError] = useState<{ trackId: string; message: string } | null>(null);
   const finished = isTerminalStatus(job.status);
+  // reviewing sits after matching: the pipeline is finished, some tracks wait for the user
+  const settled = job.status === 'done' || job.status === 'reviewing';
 
   useEffect(() => {
-    if (isTerminalStatus(initial.status)) return;
-    // Straight to api. (not through Vercel). Events replay from the start, so whatever happened
-    // between the server render and this connection is applied on top of the snapshot
-    const source = new EventSource(`${API_URL}/jobs/${initial.id}/events`, {
-      withCredentials: true,
-    });
+    if (streamAfter === null) return;
+    // Straight to api. (not through Vercel). A reconnect sends Last-Event-ID by itself
+    const source = new EventSource(
+      `${API_URL}/jobs/${job.id}/events?after=${encodeURIComponent(streamAfter)}`,
+      { withCredentials: true },
+    );
     const onEvent = (e: MessageEvent<string>) => {
       const parsed = JobEvent.safeParse(JSON.parse(e.data));
       if (!parsed.success) return;
       dispatch({ kind: 'event', event: parsed.data });
-      if (parsed.data.type === 'status' && isTerminalStatus(parsed.data.status)) {
-        source.close();
-        dispatch({ kind: 'connection', value: 'closed' });
-      }
+      if (parsed.data.type === 'status' && isTerminalStatus(parsed.data.status)) source.close();
     };
-    for (const type of ['status', 'tracks', 'track', 'waiting'] as const)
+    for (const type of ['status', 'tracks', 'track', 'waiting', 'export'] as const)
       source.addEventListener(type, onEvent);
     source.onopen = () => dispatch({ kind: 'connection', value: 'live' });
     // EventSource reconnects by itself and sends Last-Event-ID; only reflect it in the UI
     source.onerror = () => dispatch({ kind: 'connection', value: 'reconnecting' });
     return () => source.close();
-  }, [initial.id, initial.status]);
+  }, [job.id, streamAfter]);
 
-  const matched = job.tracks.filter((t) => t.status === 'matched').length;
-  const toReview = job.tracks.filter((t) => t.status === 'needs_review').length;
-  const fromMapping = job.tracks.filter((t) => t.youtube?.source === 'mapping').length;
-  // reviewing sits after matching: the pipeline is finished, some tracks wait for the user
-  const settled = job.status === 'done' || job.status === 'reviewing';
+  // The pipeline just finished while the page was open: fetch the candidates to review
+  useEffect(() => {
+    if (!settled || candidates) return;
+    void loadReviewTracks(job.id).then((res) => {
+      if (res.ok) {
+        dispatch({
+          kind: 'candidates',
+          value: Object.fromEntries(res.data.map((t) => [t.id, t.candidates])),
+        });
+      }
+    });
+  }, [settled, candidates, job.id]);
+
+  function review(track: JobTrack, request: ReviewTrackRequest) {
+    if (request.action === 'video' && !parseVideoId(request.video)) {
+      setReviewError({ trackId: track.id, message: '請貼上 YouTube 影片網址' });
+      return;
+    }
+    setReviewError(null);
+    startTransition(async () => {
+      applyOptimistic(optimisticTrack(track, request, candidates?.[track.id] ?? []));
+      const res = await reviewTrack(job.id, track.id, request);
+      if (!res.ok) {
+        setReviewError({ trackId: track.id, message: res.error });
+        return; // the optimistic row falls back to the confirmed one
+      }
+      const { track: confirmed, jobStatus } = res.data;
+      startTransition(() =>
+        dispatch({
+          kind: 'reviewed',
+          track: confirmed,
+          candidates: confirmed.candidates,
+          jobStatus,
+        }),
+      );
+    });
+  }
+
+  async function exportToYouTube(title: string, privacy: 'private' | 'unlisted' | 'public') {
+    const res = await startExport(job.id, { target: 'youtube', title, privacy });
+    if (res.ok) dispatch({ kind: 'exportStarted', cursor: res.data.eventsCursor });
+    return res.ok ? null : { message: res.error, code: res.code };
+  }
+
+  const matched = tracks.filter((t) => t.status === 'matched').length;
+  const toReview = tracks.filter((t) => t.status === 'needs_review').length;
+  const fromMapping = tracks.filter((t) => t.youtube?.source === 'mapping').length;
+  const pipelineDone = settled || job.status === 'exporting';
   const currentStep = STEPS.findIndex((s) => s.status === job.status);
 
   return (
     <div className="flex flex-col gap-5">
       <ol className="flex flex-wrap gap-2 text-sm" aria-label="處理階段">
         {STEPS.map((step, i) => {
-          const done = settled || (currentStep >= 0 && i < currentStep);
+          const done = pipelineDone || (currentStep >= 0 && i < currentStep);
           const active = step.status === job.status && !finished;
           return (
             <li
@@ -138,7 +270,7 @@ export function JobProgress({ initial }: { initial: JobResponse }) {
 
       {waitingUntil && !finished && (
         <p role="status" className="rounded-md border border-border bg-card px-3 py-2 text-sm">
-          今日 YouTube 搜尋配額已用完，已找到的歌都保留著，將在
+          今日 YouTube 配額已用完，已完成的部分都保留著，將在
           {new Date(waitingUntil).toLocaleString('zh-TW', {
             timeZone: 'Asia/Taipei',
             month: 'long',
@@ -152,14 +284,15 @@ export function JobProgress({ initial }: { initial: JobResponse }) {
 
       {job.status === 'reviewing' && (
         <p role="status" className="rounded-md border border-border bg-card px-3 py-2 text-sm">
-          有 {toReview} 首歌找不到夠有把握的影片，暫時放了最接近的結果，標成「待確認」。
+          還有 {toReview} 首歌找不到夠有把握的影片，暫時放了最接近的結果，標成「待確認」。
+          挑一支正確的影片、貼上網址，或略過，全部處理完就能匯出。
         </p>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <p aria-live="polite">
-          {job.tracks.length > 0
-            ? `${job.tracks.length} 首歌，已找到 ${matched} 首` +
+          {tracks.length > 0
+            ? `${tracks.length} 首歌，已找到 ${matched} 首` +
               (fromMapping > 0 ? `（${fromMapping} 首來自對應表，未花搜尋配額）` : '')
             : finished
               ? '沒有曲目'
@@ -168,73 +301,36 @@ export function JobProgress({ initial }: { initial: JobResponse }) {
             <span className="text-muted">（連線中…）</span>
           )}
         </p>
-        {settled && (
+        {pipelineDone && (
           <a
             href={csvUrl(job.id)}
-            className="rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-90"
+            className="rounded-md border border-border px-4 py-2 font-medium hover:bg-card"
           >
             下載 CSV
           </a>
         )}
       </div>
 
-      {job.tracks.length > 0 && (
-        <ol className="divide-y divide-border rounded-lg border border-border bg-card text-sm">
-          {job.tracks.map((t) => (
-            <li key={t.id} className="flex items-start gap-3 px-3 py-2">
-              <span className="w-6 shrink-0 text-right text-muted">{t.position + 1}</span>
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">
-                  {t.title}
-                  {t.version && <span className="text-muted">（{t.version}）</span>}
-                </p>
-                <p className="text-muted">{t.artist ?? '未知歌手'}</p>
-                {t.youtube && (
-                  <p className="mt-1 truncate">
-                    <a href={t.youtube.url} target="_blank" rel="noreferrer" className="underline">
-                      {t.youtube.title}
-                    </a>
-                    <span className="text-muted">
-                      {' · '}
-                      {t.youtube.source === 'mapping'
-                        ? '對應表'
-                        : t.youtube.decidedBy === 'llm'
-                          ? // The stored score is the rule's; Claude's own confidence is not shown
-                            'AI 判斷'
-                          : t.youtube.decidedBy
-                            ? `${DECIDED_LABEL[t.youtube.decidedBy]} ${Math.round(t.youtube.score * 100)}%`
-                            : `最接近的結果（規則分數 ${Math.round(t.youtube.score * 100)}%）`}
-                    </span>
-                    {t.songlinkUrl && (
-                      <>
-                        {' · '}
-                        <a
-                          href={t.songlinkUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline"
-                        >
-                          song.link
-                        </a>
-                      </>
-                    )}
-                  </p>
-                )}
-              </div>
-              <span
-                className={`shrink-0 text-xs ${
-                  t.status === 'failed'
-                    ? 'text-red-600'
-                    : t.status === 'needs_review'
-                      ? 'font-medium text-amber-700 dark:text-amber-400'
-                      : 'text-muted'
-                }`}
-              >
-                {TRACK_LABEL[t.status]}
-              </span>
-            </li>
-          ))}
-        </ol>
+      {pipelineDone && (
+        <ExportPanel
+          job={job}
+          toReview={toReview}
+          matched={matched}
+          youtubeConnected={youtubeConnected}
+          youtubeOutcome={youtubeOutcome}
+          progress={exportProgress}
+          onExport={exportToYouTube}
+        />
+      )}
+
+      {tracks.length > 0 && (
+        <ReviewList
+          tracks={tracks}
+          candidates={candidates}
+          editable={settled}
+          error={reviewError}
+          onReview={review}
+        />
       )}
     </div>
   );

@@ -1,10 +1,11 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { YOUTUBE_SCOPE, type GrantedTokens } from '@trackport/worker';
 import * as oauth from 'oauth4webapi';
 import { ENV, type Env } from '../config/env.js';
 import type { OAuthTx } from './session.service.js';
 
 const GOOGLE_ISSUER = new URL('https://accounts.google.com');
-/** Login asks for basic identity only; the YouTube scope is requested at export time via incremental authorization (week 4) */
+/** Login asks for basic identity only; the YouTube scope is requested at export time (beginYouTubeGrant) */
 const LOGIN_SCOPES = 'openid email profile';
 
 export interface GoogleIdentity {
@@ -50,9 +51,77 @@ export class GoogleOAuthService {
 
   /** Builds the Google authorization URL and the state / nonce / PKCE verifier to keep in a cookie */
   async beginLogin(): Promise<{ url: string; tx: OAuthTx }> {
+    return this.authorize(LOGIN_SCOPES, { purpose: 'login' }, { prompt: 'select_account' });
+  }
+
+  /**
+   * Incremental authorization (spec: 登入與 YouTube 授權分開要): ask a signed-in user for the
+   * YouTube scope only when they export. include_granted_scopes keeps the login scopes;
+   * access_type=offline with prompt=consent makes Google return a refresh token every time,
+   * so the export worker can act after the access token's hour is up.
+   */
+  async beginYouTubeGrant(
+    user: { id: string; email: string },
+    returnTo: string,
+  ): Promise<{ url: string; tx: OAuthTx }> {
+    return this.authorize(
+      `openid ${YOUTUBE_SCOPE}`,
+      { purpose: 'youtube', userId: user.id, returnTo },
+      {
+        include_granted_scopes: 'true',
+        access_type: 'offline',
+        prompt: 'consent',
+        // Preselects the account the user signed in with; the callback still checks the sub
+        login_hint: user.email,
+      },
+    );
+  }
+
+  /** Validates the callback, exchanges the code, verifies the ID token and returns the Google identity */
+  async completeLogin(callbackUrl: URL, tx: OAuthTx): Promise<GoogleIdentity> {
+    const { claims } = await this.exchange(callbackUrl, tx);
+
+    // Spec: identify users by sub and require email_verified === true
+    if (claims.email_verified !== true || typeof claims.email !== 'string') {
+      throw new GoogleLoginError('email not verified');
+    }
+    return {
+      sub: claims.sub,
+      email: claims.email,
+      name: typeof claims.name === 'string' ? claims.name : null,
+      picture: typeof claims.picture === 'string' ? claims.picture : null,
+    };
+  }
+
+  /** The Google account that granted access, and the tokens to store */
+  async completeYouTubeGrant(
+    callbackUrl: URL,
+    tx: OAuthTx,
+  ): Promise<{ sub: string; tokens: GrantedTokens }> {
+    const { claims, result } = await this.exchange(callbackUrl, tx);
+    const scopes = result.scope?.split(' ') ?? [];
+    // Google's consent screen lets the user untick the YouTube box and still continue
+    if (!scopes.includes(YOUTUBE_SCOPE)) throw new GoogleLoginError('youtube scope not granted');
+    return {
+      sub: claims.sub,
+      tokens: {
+        accessToken: result.access_token,
+        refreshToken: result.refresh_token ?? null,
+        expiresInS: result.expires_in ?? null,
+        scopes,
+      },
+    };
+  }
+
+  private async authorize(
+    scope: string,
+    tx: Pick<OAuthTx, 'purpose' | 'userId' | 'returnTo'>,
+    extra: Record<string, string>,
+  ): Promise<{ url: string; tx: OAuthTx }> {
     const { client } = this.credentials();
     const as = await this.authorizationServer();
-    const tx: OAuthTx = {
+    const full: OAuthTx = {
+      ...tx,
       state: oauth.generateRandomState(),
       nonce: oauth.generateRandomNonce(),
       codeVerifier: oauth.generateRandomCodeVerifier(),
@@ -62,18 +131,18 @@ export class GoogleOAuthService {
       client_id: client.client_id,
       redirect_uri: this.redirectUri,
       response_type: 'code',
-      scope: LOGIN_SCOPES,
-      state: tx.state,
-      nonce: tx.nonce,
-      code_challenge: await oauth.calculatePKCECodeChallenge(tx.codeVerifier),
+      scope,
+      state: full.state,
+      nonce: full.nonce,
+      code_challenge: await oauth.calculatePKCECodeChallenge(full.codeVerifier),
       code_challenge_method: 'S256',
-      prompt: 'select_account',
+      ...extra,
     }).toString();
-    return { url: url.toString(), tx };
+    return { url: url.toString(), tx: full };
   }
 
-  /** Validates the callback, exchanges the code, verifies the ID token and returns the Google identity */
-  async completeLogin(callbackUrl: URL, tx: OAuthTx): Promise<GoogleIdentity> {
+  /** State check, code exchange with PKCE, ID token verification with the nonce */
+  private async exchange(callbackUrl: URL, tx: OAuthTx) {
     const { client, auth } = this.credentials();
     const as = await this.authorizationServer();
 
@@ -92,16 +161,6 @@ export class GoogleOAuthService {
     });
     const claims = oauth.getValidatedIdTokenClaims(result);
     if (!claims) throw new GoogleLoginError('missing id_token');
-
-    // Spec: identify users by sub and require email_verified === true
-    if (claims.email_verified !== true || typeof claims.email !== 'string') {
-      throw new GoogleLoginError('email not verified');
-    }
-    return {
-      sub: claims.sub,
-      email: claims.email,
-      name: typeof claims.name === 'string' ? claims.name : null,
-      picture: typeof claims.picture === 'string' ? claims.picture : null,
-    };
+    return { claims, result };
   }
 }

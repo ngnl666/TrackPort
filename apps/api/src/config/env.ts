@@ -38,6 +38,17 @@ export const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 
+  /**
+   * AES-256-GCM key for OAuth tokens at rest: 32 random bytes, base64 (`openssl rand -base64 32`).
+   * Unset: connecting YouTube and exporting are off, everything else works
+   */
+  TOKEN_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .refine((v) => !v || Buffer.from(v, 'base64').length === 32, {
+      message: 'must be 32 bytes, base64 encoded (openssl rand -base64 32)',
+    }),
+
   /** Comma-separated Google subs; matching users become admin on login */
   ADMIN_GOOGLE_SUBS: csv,
 

@@ -200,6 +200,13 @@ class MemoryMappings {
     this.videos.set(m.canonicalTrackId, m);
     for (const k of keys) this.aliases.set(k, m.canonicalTrackId);
   }
+  /** The eval runs without a user, so manual picks never apply */
+  async findUserChoice() {
+    return null;
+  }
+  async vote() {
+    return 0;
+  }
 }
 
 /** One MusicBrainz request per 1.1 s, in process (the app uses the Redis limiter instead) */

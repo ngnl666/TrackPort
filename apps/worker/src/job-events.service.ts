@@ -25,20 +25,32 @@ export interface StoredJobEvent {
 export class JobEventsService {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
 
-  async publish(jobId: string, event: JobEvent): Promise<void> {
+  /** Appends the event and returns its stream id */
+  async publish(jobId: string, event: JobEvent): Promise<string> {
     const key = jobEventsKey(jobId);
     const tx = this.redis
       .multi()
       .xadd(key, 'MAXLEN', '~', STREAM_MAX_LEN, '*', 'data', JSON.stringify(event));
-    if (event.type === 'status' && isTerminalStatus(event.status)) {
-      tx.expire(key, FINISHED_TTL_SECONDS);
+    if (event.type === 'status') {
+      // Finished: expire in 24 hours. Running again (an export after done): keep until it ends
+      if (isTerminalStatus(event.status)) tx.expire(key, FINISHED_TTL_SECONDS);
+      else tx.persist(key);
     }
-    await tx.exec();
+    const results = await tx.exec();
+    const [err, id] = results?.[0] ?? [new Error('XADD did not run'), null];
+    if (err) throw err;
+    return id as string;
+  }
+
+  /** Id of the newest event, or null when the job has none (yet, or they expired) */
+  async lastId(jobId: string): Promise<string | null> {
+    const [last] = await this.redis.xrevrange(jobEventsKey(jobId), '+', '-', 'COUNT', 1);
+    return last?.[0] ?? null;
   }
 
   /**
-   * Yields events after `afterId` ('0' = from the start) until the job reaches done/failed or
-   * `signal` aborts. Each reader blocks on its own connection, so one slow browser never stalls
+   * Yields events after `afterId` ('0' = from the start) until the job reaches a settled
+   * status (done, failed, reviewing) or `signal` aborts. Each reader blocks on its own connection, so one slow browser never stalls
    * the shared client.
    */
   async *read(jobId: string, afterId: string, signal: AbortSignal): AsyncGenerator<StoredJobEvent> {

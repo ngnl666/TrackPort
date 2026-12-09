@@ -1,5 +1,8 @@
 import type { Redis } from 'ioredis';
 
+/** DI token for the shared YouTubeQuotaBudget: searches, review lookups and exports draw from it */
+export const YOUTUBE_QUOTA = Symbol.for('trackport.youtube-quota');
+
 /** YouTube's daily quota resets at midnight Pacific time */
 const QUOTA_TZ = 'America/Los_Angeles';
 const dayFmt = new Intl.DateTimeFormat('en-CA', {

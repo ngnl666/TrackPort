@@ -20,6 +20,21 @@ export interface OAuthTx {
   state: string;
   nonce: string;
   codeVerifier: string;
+  /**
+   * login: sign in. youtube: incremental authorization of an already signed-in user, who must
+   * come back with the same session (userId) and lands on returnTo afterwards
+   */
+  purpose: 'login' | 'youtube';
+  userId?: string;
+  returnTo?: string;
+}
+
+/**
+ * Where the web app may send the user back to after connecting YouTube: a path on the web app
+ * only. Anything else (//evil.com, https://...) would make the callback an open redirect
+ */
+export function safeReturnPath(value: unknown): string {
+  return typeof value === 'string' && /^\/(?!\/)[A-Za-z0-9/_-]*$/.test(value) ? value : '/';
 }
 
 @Injectable()
@@ -92,7 +107,7 @@ export class SessionService {
         audience: 'oauth_tx',
         algorithms: ['HS256'],
       });
-      const { state, nonce, codeVerifier } = payload;
+      const { state, nonce, codeVerifier, purpose, userId, returnTo } = payload;
       if (
         typeof state !== 'string' ||
         typeof nonce !== 'string' ||
@@ -100,7 +115,18 @@ export class SessionService {
       ) {
         return null;
       }
-      return { state, nonce, codeVerifier };
+      if (purpose === 'youtube') {
+        if (typeof userId !== 'string') return null;
+        return {
+          state,
+          nonce,
+          codeVerifier,
+          purpose,
+          userId,
+          returnTo: safeReturnPath(returnTo),
+        };
+      }
+      return { state, nonce, codeVerifier, purpose: 'login' };
     } catch {
       return null;
     }

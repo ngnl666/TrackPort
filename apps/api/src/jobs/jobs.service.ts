@@ -5,16 +5,28 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import {
   quotaPeriod,
   type ApiErrorBody,
   type CreateJobRequest,
   type CreateJobResponse,
+  type ExportRequest,
+  type ExportResponse,
   type JobResponse,
 } from '@trackport/contracts';
-import { and, conversionJobs, type Database, eq, users } from '@trackport/db';
-import { BudgetService, ConversionQueue, loadJobTracks } from '@trackport/worker';
+import { and, conversionJobs, type Database, eq, jobTracks, sql, users } from '@trackport/db';
+import {
+  BudgetService,
+  ConversionQueue,
+  ExportQueue,
+  GOOGLE_TOKENS,
+  JobEventsService,
+  loadJobTracks,
+  playlistUrl,
+  type GoogleTokenStore,
+} from '@trackport/worker';
 import { DB } from '../infra/tokens.js';
 import { QuotaService } from './quota.service.js';
 
@@ -31,6 +43,9 @@ export class JobsService {
     @Inject(QuotaService) private readonly quota: QuotaService,
     @Inject(BudgetService) private readonly budget: BudgetService,
     @Inject(ConversionQueue) private readonly queue: ConversionQueue,
+    @Inject(ExportQueue) private readonly exports: ExportQueue,
+    @Inject(JobEventsService) private readonly events: JobEventsService,
+    @Inject(GOOGLE_TOKENS) private readonly tokens: GoogleTokenStore | null,
   ) {}
 
   /**
@@ -108,7 +123,17 @@ export class JobsService {
     return job;
   }
 
-  async view(job: JobRow): Promise<JobResponse> {
+  /**
+   * GET /jobs/:id. The event cursor is read before the job and its tracks: anything that
+   * happens in between is both in the snapshot and replayed after the cursor (applied twice,
+   * harmlessly), never in neither.
+   */
+  async view(jobId: string): Promise<JobResponse> {
+    const eventsCursor = await this.events.lastId(jobId);
+    const job = await this.db.query.conversionJobs.findFirst({
+      where: eq(conversionJobs.id, jobId),
+    });
+    if (!job) throw new NotFoundException();
     return {
       id: job.id,
       status: job.status,
@@ -117,7 +142,84 @@ export class JobsService {
       error: job.error,
       createdAt: job.createdAt.toISOString(),
       tracks: await loadJobTracks(this.db, job.id),
+      eventsCursor,
+      playlistUrl: job.targetPlaylistId ? playlistUrl(job.targetPlaylistId) : null,
+      exportedAt: job.exportedAt?.toISOString() ?? null,
+      exportError: job.exportError,
     };
+  }
+
+  /**
+   * POST /jobs/:id/export. A conditional done -> exporting update lets exactly one of two
+   * concurrent requests through; the worker then makes the export itself safe to retry.
+   */
+  async startExport(job: JobRow, userId: string, req: ExportRequest): Promise<ExportResponse> {
+    if (!this.tokens) {
+      throw apiError(HttpStatus.SERVICE_UNAVAILABLE, {
+        code: 'export_not_configured',
+        message: '伺服器尚未設定 YouTube 匯出（TOKEN_ENCRYPTION_KEY）',
+      });
+    }
+    // Exports go to the owner's own YouTube account; an admin viewing the job cannot start one
+    if (job.userId !== userId) {
+      throw apiError(HttpStatus.FORBIDDEN, {
+        code: 'not_owner',
+        message: '只有建立這個任務的人可以匯出',
+      });
+    }
+    if (!(await this.tokens.hasYouTube(userId))) {
+      throw apiError(HttpStatus.CONFLICT, {
+        code: 'youtube_not_connected',
+        message: '請先連結 YouTube 帳號',
+      });
+    }
+    const counts = await this.db
+      .select({ status: jobTracks.status, n: sql<number>`count(*)::int` })
+      .from(jobTracks)
+      .where(eq(jobTracks.jobId, job.id))
+      .groupBy(jobTracks.status);
+    const count = (s: string) => counts.find((c) => c.status === s)?.n ?? 0;
+    if (count('needs_review') > 0) {
+      throw apiError(HttpStatus.CONFLICT, {
+        code: 'review_pending',
+        message: `還有 ${count('needs_review')} 首待確認，確認或略過後才能匯出`,
+      });
+    }
+    if (count('matched') === 0) {
+      throw apiError(HttpStatus.CONFLICT, {
+        code: 'nothing_to_export',
+        message: '沒有可以匯出的歌曲',
+      });
+    }
+
+    const [flipped] = await this.db
+      .update(conversionJobs)
+      .set({ status: 'exporting', exportError: null })
+      .where(and(eq(conversionJobs.id, job.id), eq(conversionJobs.status, 'done')))
+      .returning({ id: conversionJobs.id });
+    if (!flipped) {
+      throw apiError(HttpStatus.CONFLICT, {
+        code: 'job_busy',
+        message: '這個任務正在處理或匯出中',
+      });
+    }
+    const eventsCursor = await this.events.publish(job.id, {
+      type: 'status',
+      status: 'exporting',
+      error: null,
+    });
+    try {
+      await this.exports.enqueue({ jobId: job.id, title: req.title, privacy: req.privacy });
+    } catch (err) {
+      this.logger.error({ jobId: job.id, err }, 'export enqueue failed');
+      await this.db
+        .update(conversionJobs)
+        .set({ status: 'done' })
+        .where(eq(conversionJobs.id, job.id));
+      await this.events.publish(job.id, { type: 'status', status: 'done', error: null });
+      throw new InternalServerErrorException('匯出啟動失敗，請稍後再試');
+    }
+    return { status: 'exporting', eventsCursor };
   }
 
   private async findByKey(userId: string, key: string): Promise<JobRow | undefined> {

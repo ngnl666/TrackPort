@@ -11,6 +11,9 @@ import { join } from 'node:path';
  */
 export type ExternalApiMode = 'live' | 'record' | 'replay' | 'fill';
 
+/** DI token for the fetch every read-only external client shares */
+export const HTTP_FETCH = Symbol.for('trackport.http-fetch');
+
 /** Query parameters that carry secrets; dropped from fixture keys and saved URLs */
 const SECRET_PARAMS = ['key', 'api_key', 'access_token'];
 

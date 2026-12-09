@@ -105,13 +105,16 @@ window.ARCH = {
         'apps/api/src/jobs/jobs.controller.ts',
         'apps/api/src/jobs/quota.service.ts',
         'apps/api/src/jobs/job-access.guard.ts',
-        'apps/api/src/export/export.controller.ts',
-        'apps/api/src/events/events.controller.ts',
+        'apps/api/src/jobs/jobs.service.ts',
+        'apps/api/src/auth/google-oauth.service.ts',
+        'apps/worker/src/review/track-review.service.ts',
       ],
       notes: [
         '「收件」的那一半：驗證身分、檢查額度、寫入任務、丟進佇列，然後立刻回應。不呼叫任何慢的外部 API（登入時的 Google token 交換除外）。',
         '額度守衛：一般帳號每月 10 次轉換（台北時間換月），管理者不受限，用完回 429；全站每日 Claude 預算用完時，非管理者的新任務回 503。',
         '`APP_ROLE` 決定這個進程載入哪些模組：`api`、`worker` 或 `all`。MVP 用 `all`，和 Worker 在同一個容器。',
+        '人工確認：`PATCH /jobs/:id/tracks/:trackId` 可以改任何一首（選候選、貼網址或略過），不只待確認的歌；結果寫回對應表。',
+        '匯出：`POST /jobs/:id/export` 用條件式更新把 `done` 改成 `exporting`，兩個同時送出的請求只有一個會成功，然後把工作丟進 export 佇列。',
         '開機時自動跑 Drizzle migration（`MIGRATE_ON_BOOT`）。',
       ],
     },
@@ -128,12 +131,16 @@ window.ARCH = {
         'apps/worker/src/conversion.processor.ts',
         'apps/worker/src/conversion-queue.ts',
         'apps/worker/src/matching/matching-engine.ts',
+        'apps/worker/src/export/export.processor.ts',
+        'apps/worker/src/adapters/youtube-playlists.ts',
+        'apps/worker/src/oauth/google-tokens.ts',
         'apps/worker/src/budget.service.ts',
       ],
       notes: [
         '「做事」的那一半：所有慢的、會失敗的、要花錢的工作。任務依序經過 `queued → parsing → matching → reviewing → exporting → done`。',
         '每個階段失敗都由 BullMQ 重試（指數退避），超過次數才標成 `failed`；每一步先存進 Postgres，重試時跳過已完成的部分，不會重複呼叫 Claude 或 YouTube。',
         '因為我們這邊的原因失敗（預算用完、外部服務故障）時退還額度，`quota_refunded` 確保只退一次。',
+        '兩個佇列：`conversion`（解析與比對）和 `export`（寫入播放清單），共用同一套重試與「配額用完就排到隔天」的處理。',
         '外部服務各寫一個 adapter，核心流程不動；新增平台只要再寫一個 adapter。',
         '和 API 共用 900 MB 的容器記憶體（含 embedding 模型）。',
       ],
@@ -178,6 +185,7 @@ window.ARCH = {
       notes: [
         '`canonical_tracks`（MusicBrainz ID、ISRC）、`platform_mappings`（各平台的影片或曲目 ID）與 `track_aliases`（各種寫法）。',
         '全站共用、會越用越準的資產：規則、Claude 仲裁、使用者人工確認的結果都寫回這裡（`decided_by`）。',
+        '使用者的手動選擇先記在 `mapping_votes`，馬上用在他自己之後的任務；兩位使用者選了同一支影片（或管理者選的）才改寫全站答案，單一帳號無法污染共用資料。',
         '命中的歌不花任何 YouTube 配額和 Claude token，是省錢的關鍵。',
       ],
     },
@@ -442,6 +450,17 @@ window.ARCH = {
     { id: 'api-google', from: 'api', to: 'google', label: '換 token' },
     { id: 'api-pgUsers', from: 'api', to: 'pgUsers', label: 'SQL' },
     {
+      id: 'api-pgMap',
+      from: 'api',
+      to: 'pgMap',
+      label: '人工確認寫回',
+      // Down the gap between pgUsers and the api-queue line
+      via: [
+        [800, 300],
+        [800, 440],
+      ],
+    },
+    {
       id: 'api-queue',
       from: 'api',
       to: 'queue',
@@ -702,34 +721,67 @@ window.ARCH = {
       ],
     },
     {
+      id: 'review',
+      name: '人工確認',
+      summary: '任何一首都能改，改完寫回對應表；畫面先樂觀更新，再等 API 確認。',
+      steps: [
+        {
+          edge: 'browser-web',
+          note: '確認頁可以只用鍵盤：上下換歌、數字鍵選候選、`/` 貼網址、`s` 略過、`n` 跳到下一首待確認。按下去畫面立刻更新（React `useOptimistic`），API 失敗就自動退回原本的選擇。',
+        },
+        {
+          edge: 'web-caddy',
+          note: 'Server action 轉送 cookie 呼叫 `PATCH /jobs/:id/tracks/:trackId`（BFF）。',
+        },
+        { edge: 'caddy-api', note: '只有任務擁有者（或管理者）看得到這個任務，其他人一律 404。' },
+        {
+          edge: 'api-pgUsers',
+          note: '貼上的網址先在 API 解析出影片 ID，不在候選裡才呼叫 `videos.list`（1 單位，同樣先扣配額預算）。選定的影片標成 `decided_by = user`；沒有待確認的歌之後，任務從 `reviewing` 變成 `done`。',
+        },
+        {
+          edge: 'api-pgMap',
+          note: '寫入 `mapping_votes`：使用者自己的下一個任務馬上用這個答案。兩位使用者選了同一支（或管理者選的）才改寫全站的 `platform_mappings`，而且 `user` 來源不會再被規則或 Claude 蓋掉。',
+        },
+      ],
+    },
+    {
       id: 'export',
       name: '匯出',
-      summary: '需要時才要求平台權限，每個平台一個 adapter。',
+      summary: '需要時才要求平台權限；重試在任何一步都安全，不會重複建清單或加歌。',
       steps: [
         {
           edge: 'browser-caddy',
-          note: '`POST /jobs/:id/export`，目標是 youtube、spotify、songlink 或 csv。CSV 由 API 直接產生並回傳。',
+          note: '還沒授權 YouTube 時，頁面導向 `GET /auth/google/youtube`（整頁跳轉，不是 fetch）。CSV 由 API 直接產生。',
         },
         {
           edge: 'api-google',
-          note: '匯出到 YouTube 時才用 incremental authorization 要 YouTube scope（僅限測試名單）；Spotify 走 Authorization Code + PKCE（僅限白名單）。',
+          note: 'Incremental authorization：只多要 YouTube scope，加上 `include_granted_scopes`、`access_type=offline`、`prompt=consent` 確保拿到 refresh token。回來時檢查 Google 帳號（`sub`）必須和登入的是同一個，scope 也真的有勾。',
         },
         {
           edge: 'api-pgUsers',
-          note: 'refresh token 加密後存入 `oauth_accounts`，任務狀態改為 `exporting`。',
+          note: 'Token 用 AES-256-GCM 加密存進 `oauth_accounts`，使用者 ID 與 token 種類綁在 AAD，密文搬到別人那一列也解不開。接著 `POST /jobs/:id/export`：條件式更新 `done → exporting`，只放行一個請求。',
         },
-        { edge: 'api-queue', note: '把 export 工作丟進佇列，回 202。' },
-        { edge: 'queue-worker', note: 'Worker 取出工作，解密 token。' },
+        {
+          edge: 'api-queue',
+          note: '丟進 export 佇列，回 202 和事件游標；瀏覽器從游標之後接收進度。',
+        },
+        {
+          edge: 'queue-worker',
+          note: 'Worker 解密 token，過期前一分鐘自動用 refresh token 換新；refresh token 失效（使用者撤銷、或測試模式 7 天到期）就請使用者重新連結。',
+        },
         {
           edge: 'worker-yt',
-          note: '建立播放清單（50 單位）、逐首加入（每首 50 單位）。加歌前先查已加入的曲目，重試不會重複加入。',
+          note: '建立清單（50 單位）後馬上存 ID；回應遺失時，重試用描述裡的任務 ID 找回同一個清單。每次嘗試都先列出清單裡已有的影片，只加缺少的（每首 50 單位），所以任何時候中斷重試都不會重複加歌。',
         },
         {
           edge: 'worker-spotify',
           note: '同一個 adapter 介面；收到 429 時所有 Spotify 任務一起暫停。',
         },
         { edge: 'worker-songlink', note: '為每首歌產生跨平台連結。' },
-        { edge: 'worker-stream', note: '完成後狀態改為 `done`，推送清單網址給瀏覽器。' },
+        {
+          edge: 'worker-stream',
+          note: '每加一首推一次進度；完成後狀態回到 `done` 並附上清單網址。失敗時也回到 `done`（歌曲結果都還在），記下 `export_error`，可以再按一次。',
+        },
       ],
     },
     {
@@ -912,6 +964,7 @@ window.ARCH = {
         notes: [
           '`(user_id, provider)` 唯一：每個平台只綁一個帳號，重新授權就是覆蓋同一列。',
           '登入本身不需要存 token（session 用 JWT）；只有要代替使用者操作 YouTube、Spotify 時才存。',
+          '加密時把「使用者 ID、平台、token 種類」放進 AES-GCM 的 AAD：密文被搬到別人那一列，或 access 與 refresh 對調，都會解密失敗。',
         ],
       },
       {
@@ -943,7 +996,7 @@ window.ARCH = {
           {
             name: 'target_playlist_id',
             type: 'text?',
-            note: '匯出後建立的清單 ID；重試時用來接續，不會再建一個。',
+            note: '建立清單後馬上存下；重試或再次匯出都加到同一個清單。',
           },
           {
             name: 'idempotency_key',
@@ -956,6 +1009,12 @@ window.ARCH = {
             note: '系統原因失敗時退還次數，這個旗標確保只退一次。',
           },
           { name: 'error', type: 'text?' },
+          { name: 'exported_at', type: 'timestamptz?', note: '最近一次匯出完成的時間。' },
+          {
+            name: 'export_error',
+            type: 'text?',
+            note: '最近一次匯出失敗的原因；匯出失敗時任務回到 `done`，歌曲結果不受影響。',
+          },
           { name: 'created_at', type: 'timestamptz' },
           { name: 'updated_at', type: 'timestamptz' },
         ],
@@ -1082,7 +1141,7 @@ window.ARCH = {
           {
             name: 'source',
             type: 'decided_by',
-            note: '`user` 確認過的優先於 `llm`，`llm` 優先於 `rule`。',
+            note: '`user` 確認過的優先於 `llm`，`llm` 優先於 `rule`；`user` 來源不會被規則或 Claude 覆蓋。',
           },
           { name: 'confirmed_count', type: 'int', note: '被多少次任務確認過；越高越可信。' },
           { name: 'updated_at', type: 'timestamptz' },
@@ -1111,6 +1170,31 @@ window.ARCH = {
         notes: [
           '多種寫法可以指向同一首歌：`周杰倫|晴天` 和 `jaychou|sunnyday` 由 MusicBrainz 的同一個錄音連在一起。',
           '查詢順序：Redis 熱快取 `map:youtube:{歌手}:{歌名}`（30 天）→ 這張表 → `platform_mappings`。',
+        ],
+      },
+      {
+        id: 'mapping_votes',
+        group: 'asset',
+        x: 940,
+        y: 720,
+        desc: '每位使用者對一首歌的手動選擇。決定人工確認能不能改寫全站共用的答案。',
+        columns: [
+          {
+            name: 'user_id',
+            type: 'uuid',
+            key: 'pk',
+            ref: 'users.id',
+            note: '刪除帳號時一併刪除。',
+          },
+          { name: 'platform', type: 'platform', key: 'pk' },
+          { name: 'canonical_track_id', type: 'uuid', key: 'pk', ref: 'canonical_tracks.id' },
+          { name: 'external_id', type: 'text', note: '這位使用者選的影片。' },
+          { name: 'updated_at', type: 'timestamptz' },
+        ],
+        notes: [
+          '主鍵 `(user_id, platform, canonical_track_id)`：每人每首歌一票，改選就覆蓋。',
+          '比對時先查任務擁有者自己的選擇，再查 `platform_mappings`：改過的歌下次馬上對，不必等別人同意。',
+          '同一支影片累積 2 票（或管理者選的）才寫進 `platform_mappings`：一個帳號無法把熱門歌指到錯的影片，影響所有人。',
         ],
       },
       {
@@ -1173,6 +1257,7 @@ window.ARCH = {
       },
       { from: 'platform_mappings.canonical_track_id', to: 'canonical_tracks.id', lane: 1200 },
       { from: 'track_aliases.canonical_track_id', to: 'canonical_tracks.id', lane: 1214 },
+      { from: 'mapping_votes.canonical_track_id', to: 'canonical_tracks.id', lane: 1228 },
       {
         from: 'job_tracks.canonical_track_id',
         to: 'canonical_tracks.id',
@@ -1302,8 +1387,8 @@ window.ARCH = {
       },
       {
         title: '寫入目標不重複',
-        how: '匯出 YouTube 時加歌前先查已加入的曲目，重試不會重複加歌；Spotify 收到 429 時所有任務一起暫停。',
-        file: 'apps/worker/src/adapters/spotify.adapter.ts',
+        how: '建立清單後馬上存 ID，回應遺失就用描述裡的任務 ID 找回同一個清單；每次嘗試都先列出清單已有的影片、只加缺少的，任何時候中斷重試都不會重複。兩個同時送出的匯出請求，靠條件式更新只放行一個。',
+        file: 'apps/worker/src/export/export.processor.ts',
       },
     ],
   },
@@ -1531,7 +1616,7 @@ window.ARCH = {
         problem: '前 5 筆搜尋結果裡沒有這首歌，最高分的是另一首（太陽になれたら）。',
         before: '第 2 週會直接取第一筆，錯得很有自信',
         after: '規則 0.7 不夠確定、Claude 也沒把握 → 標成待確認，不亂猜',
-        decidedBy: '使用者（第 4 週）',
+        decidedBy: '使用者（人工確認）',
       },
     ],
     validation: [

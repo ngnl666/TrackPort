@@ -5,25 +5,43 @@ import {
   Get,
   Headers,
   HttpCode,
+  HttpException,
   Inject,
   type MessageEvent,
+  NotFoundException,
+  Param,
+  Patch,
   Post,
+  Query,
   Res,
   Sse,
   UseGuards,
 } from '@nestjs/common';
 import {
   CreateJobRequest,
+  ExportRequest,
   IdempotencyKey,
   isTerminalStatus,
+  ReviewTrackRequest,
   type CreateJobResponse,
+  type ExportResponse,
   type JobResponse,
+  type JobTracksResponse,
+  type ReviewTrackResponse,
 } from '@trackport/contracts';
 import type { conversionJobs, Database } from '@trackport/db';
-import { JobEventsService, jobEventsKey, loadJobTracks, tracksToCsv } from '@trackport/worker';
+import {
+  JobEventsService,
+  jobEventsKey,
+  loadJobTracks,
+  ReviewError,
+  tracksToCsv,
+  TrackReviewService,
+} from '@trackport/worker';
 import type { Response } from 'express';
 import type { Redis } from 'ioredis';
 import { Observable } from 'rxjs';
+import { z } from 'zod';
 import { CurrentSession, SessionGuard } from '../auth/session.guard.js';
 import type { Session } from '../auth/session.service.js';
 import { DB, REDIS } from '../infra/tokens.js';
@@ -34,6 +52,7 @@ type JobRow = typeof conversionJobs.$inferSelect;
 
 /** Stream ids look like 1733550000000-0; anything else restarts from the beginning */
 const STREAM_ID = /^\d+-\d+$/;
+const TrackId = z.uuid();
 
 @Controller('jobs')
 @UseGuards(SessionGuard)
@@ -43,6 +62,7 @@ export class JobsController {
     @Inject(JobEventsService) private readonly events: JobEventsService,
     @Inject(REDIS) private readonly redis: Redis,
     @Inject(DB) private readonly db: Database,
+    @Inject(TrackReviewService) private readonly review: TrackReviewService,
   ) {}
 
   /** 202 + jobId; the work happens in the worker. A replayed key answers with the same job */
@@ -76,20 +96,82 @@ export class JobsController {
   @Get(':id')
   @UseGuards(JobAccessGuard)
   get(@CurrentJob() job: JobRow): Promise<JobResponse> {
-    return this.jobs.view(job);
+    return this.jobs.view(job.id);
+  }
+
+  /** Every track with its stored candidates, for the review screen */
+  @Get(':id/tracks')
+  @UseGuards(JobAccessGuard)
+  async tracks(@CurrentJob() job: JobRow): Promise<JobTracksResponse> {
+    return { tracks: await this.review.list(job.id) };
+  }
+
+  /** Manual review of any track: pick a candidate, give a YouTube URL, or leave it out */
+  @Patch(':id/tracks/:trackId')
+  @UseGuards(JobAccessGuard)
+  async reviewTrack(
+    @CurrentSession() session: Session,
+    @CurrentJob() job: JobRow,
+    @Param('trackId') trackId: string,
+    @Body() body: unknown,
+  ): Promise<ReviewTrackResponse> {
+    if (!TrackId.safeParse(trackId).success) {
+      throw new NotFoundException({ code: 'track_not_found', message: '找不到這首歌' });
+    }
+    const parsed = ReviewTrackRequest.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: 'invalid_request', message: '內容格式不正確' });
+    }
+    try {
+      return await this.review.review(
+        job,
+        { userId: session.userId, isAdmin: session.role === 'admin' },
+        trackId,
+        parsed.data,
+      );
+    } catch (err) {
+      if (err instanceof ReviewError) {
+        throw new HttpException({ code: err.code, message: err.message }, err.status);
+      }
+      throw err;
+    }
+  }
+
+  /** Starts a YouTube export; progress arrives over SSE after the returned cursor */
+  @Post(':id/export')
+  @HttpCode(202)
+  @UseGuards(JobAccessGuard)
+  async export(
+    @CurrentSession() session: Session,
+    @CurrentJob() job: JobRow,
+    @Body() body: unknown,
+  ): Promise<ExportResponse> {
+    const parsed = ExportRequest.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        code: 'invalid_request',
+        message: parsed.error.issues[0]?.message ?? '內容格式不正確',
+      });
+    }
+    return this.jobs.startExport(job, session.userId, parsed.data);
   }
 
   /**
-   * Live progress. The browser connects here directly (not through Vercel). A reconnecting
-   * EventSource sends Last-Event-ID and resumes right after the last event it saw.
+   * Live progress. The browser connects here directly (not through Vercel), with `?after=`
+   * the cursor of the snapshot it rendered. A reconnecting EventSource sends Last-Event-ID,
+   * which wins, and resumes right after the last event it saw.
    */
   @Sse(':id/events')
   @UseGuards(JobAccessGuard)
   stream(
     @CurrentJob() job: JobRow,
     @Headers('last-event-id') lastEventId: string | undefined,
+    @Query('after') afterParam: unknown,
   ): Observable<MessageEvent> {
-    const after = lastEventId && STREAM_ID.test(lastEventId) ? lastEventId : '0';
+    const resumeFrom = [lastEventId, afterParam].find(
+      (v): v is string => typeof v === 'string' && STREAM_ID.test(v),
+    );
+    const after = resumeFrom ?? '0';
     return new Observable<MessageEvent>((subscriber) => {
       const abort = new AbortController();
       void (async () => {

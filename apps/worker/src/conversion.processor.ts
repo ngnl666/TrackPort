@@ -102,6 +102,7 @@ export class ConversionProcessor {
   private async match(job: JobRow, isAdmin: boolean): Promise<boolean> {
     await this.setStatus(job.id, 'matching');
     const ctx: MatchContext = {
+      userId: job.userId,
       mayUseClaude: async () => isAdmin || !(await this.budget.isExhausted()),
       recordClaudeCall: (call) => this.recordClaudeCall(job, 'judge', call),
     };

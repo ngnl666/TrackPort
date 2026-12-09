@@ -38,6 +38,24 @@ class MemoryMappings implements MappingStore {
     this.videos.set(m.canonicalTrackId, m);
     for (const k of keys) this.aliases.set(k, m.canonicalTrackId);
   }
+  /** `${userId}|${canonicalTrackId}` -> videoId */
+  votes = new Map<string, string>();
+  async findUserChoice(id: string, userId: string) {
+    const videoId = this.votes.get(`${userId}|${id}`);
+    if (!videoId) return null;
+    return {
+      canonicalTrackId: id,
+      videoId,
+      title: videoId,
+      channel: null,
+      confidence: 1,
+      source: 'user' as const,
+    };
+  }
+  async vote(userId: string, id: string, videoId: string) {
+    this.votes.set(`${userId}|${id}`, videoId);
+    return [...this.votes].filter(([k, v]) => k.endsWith(`|${id}`) && v === videoId).length;
+  }
 }
 
 const official: VideoResult = {
@@ -56,6 +74,7 @@ function setup(opts: {
   const youtube: YouTubeClient = {
     search: vi.fn().mockResolvedValue(opts.results ?? [official, cover]),
     durations: vi.fn().mockResolvedValue(new Map([['jvr1', 269_000]])),
+    video: vi.fn().mockResolvedValue(null),
   };
   const quota: QuotaBudget = {
     charge: vi.fn().mockResolvedValue(opts.quotaOk ?? true),
@@ -95,6 +114,21 @@ describe('MatchingEngine', () => {
     const again = await engine.match({ ...song, title: '晴天【Official MV】' }, ctx);
     expect(again).toMatchObject({ status: 'matched', source: 'mapping', searched: false });
     expect(again.candidates[0]!.videoId).toBe('jvr1');
+    expect(youtube.search).toHaveBeenCalledTimes(1);
+  });
+
+  it("prefers the owner's own manual pick over the shared mapping, for them only", async () => {
+    const { engine, mappings, youtube, ctx } = setup({});
+    const first = await engine.match(song, ctx);
+    await mappings.vote('u1', first.canonicalTrackId!, 'mine1');
+
+    const mine = await engine.match(song, { ...ctx, userId: 'u1' });
+    expect(mine).toMatchObject({ status: 'matched', source: 'mapping', decidedBy: 'user' });
+    expect(mine.candidates[0]!.videoId).toBe('mine1');
+
+    // Everyone else still gets the shared answer
+    const theirs = await engine.match(song, { ...ctx, userId: 'u2' });
+    expect(theirs.candidates[0]!.videoId).toBe('jvr1');
     expect(youtube.search).toHaveBeenCalledTimes(1);
   });
 

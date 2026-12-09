@@ -10,6 +10,8 @@ export const MeResponse = z.object({
   name: z.string().nullable(),
   avatarUrl: z.url().nullable(),
   role: UserRole,
+  /** The user granted the YouTube scope (incremental authorization), so export can run */
+  youtubeConnected: z.boolean(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

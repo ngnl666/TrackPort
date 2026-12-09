@@ -22,6 +22,13 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...base, SESSION_SECRET: 'short' })).toThrow(/SESSION_SECRET/);
   });
 
+  it('accepts a 32-byte base64 TOKEN_ENCRYPTION_KEY and rejects any other length', () => {
+    const key = Buffer.alloc(32, 7).toString('base64');
+    expect(loadEnv({ ...base, TOKEN_ENCRYPTION_KEY: key }).TOKEN_ENCRYPTION_KEY).toBe(key);
+    const short = Buffer.alloc(16).toString('base64');
+    expect(() => loadEnv({ ...base, TOKEN_ENCRYPTION_KEY: short })).toThrow(/TOKEN_ENCRYPTION_KEY/);
+  });
+
   it('accepts "true" for MIGRATE_ON_BOOT', () => {
     expect(loadEnv({ ...base, MIGRATE_ON_BOOT: 'true' }).MIGRATE_ON_BOOT).toBe(true);
   });

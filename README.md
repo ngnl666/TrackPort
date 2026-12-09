@@ -46,6 +46,11 @@ pnpm dev                          # web :3000、api :4000
 - `EXTERNAL_API_MODE`：`record` 會把 Claude、YouTube、MusicBrainz 的真實回應存到 `apps/worker/fixtures/http`；之後改成 `replay` 就完全離線重播，開發與評測都不花配額。
 - `YOUTUBE_SEARCHES_PER_DAY`（預設 95）：配額預算器的每日搜尋上限，用完的任務會排到太平洋時間午夜（台北下午 4 點）後自動繼續。
 
+匯出到 YouTube（第 4 週）需要：
+
+- `TOKEN_ENCRYPTION_KEY`：`openssl rand -base64 32`。用來以 AES-GCM 加密使用者的 YouTube token；沒填時無法連結 YouTube，其他功能照常。換掉這把金鑰會讓已存的 token 解不開，使用者要重新連結。
+- Google Cloud Console → OAuth 同意畫面 → 資料存取：加入 `https://www.googleapis.com/auth/youtube` scope；應用程式還在 Testing 時，要把匯出用的帳號加進測試使用者。重新導向 URI 不用改，授權和登入共用 `/auth/google/callback`。
+
 | 指令                                   | 說明                                                               |
 | -------------------------------------- | ------------------------------------------------------------------ |
 | `pnpm build` / `pnpm typecheck`        | 全部套件                                                           |
@@ -58,20 +63,27 @@ pnpm dev                          # web :3000、api :4000
 
 ## API
 
-| 方法與路徑                                      | 說明                                                                 |
-| ----------------------------------------------- | -------------------------------------------------------------------- |
-| `GET /health`                                   | Postgres、Redis 狀態；任一個掛掉回 503                               |
-| `GET /auth/google`、`GET /auth/google/callback` | Google 登入（只要 openid、email、profile）                           |
-| `POST /auth/logout`                             | 清除 session cookie                                                  |
-| `GET /me`                                       | 目前登入者                                                           |
-| `GET /me/usage`                                 | 本月已用、上限與重置日（台北時間換月）                               |
-| `POST /jobs`                                    | 建立轉換任務（貼上文字，最多 50 首），需要 `Idempotency-Key`；回 202 |
-| `GET /jobs/:id`                                 | 任務狀態與曲目                                                       |
-| `GET /jobs/:id/events`                          | SSE 即時進度；斷線重連用 `Last-Event-ID` 接續（ADR-0004）            |
-| `GET /jobs/:id/export/csv`                      | 匯出 CSV（含 YouTube 與 song.link 連結）                             |
-| `GET /events/ping`                              | SSE 連線測試：每 2 秒一則、共 30 則                                  |
+| 方法與路徑                                      | 說明                                                                  |
+| ----------------------------------------------- | --------------------------------------------------------------------- |
+| `GET /health`                                   | Postgres、Redis 狀態；任一個掛掉回 503                                |
+| `GET /auth/google`、`GET /auth/google/callback` | Google 登入（只要 openid、email、profile）                            |
+| `POST /auth/logout`                             | 清除 session cookie                                                   |
+| `GET /me`                                       | 目前登入者                                                            |
+| `GET /me/usage`                                 | 本月已用、上限與重置日（台北時間換月）                                |
+| `POST /jobs`                                    | 建立轉換任務（貼上文字，最多 50 首），需要 `Idempotency-Key`；回 202  |
+| `GET /jobs/:id`                                 | 任務狀態與曲目                                                        |
+| `GET /jobs/:id/events`                          | SSE 即時進度；`?after=` 從快照的游標開始，斷線用 `Last-Event-ID` 接續 |
+| `GET /jobs/:id/tracks`                          | 每首歌與它的候選影片（人工確認頁）                                    |
+| `PATCH /jobs/:id/tracks/:trackId`               | 人工確認任何一首：選候選、貼 YouTube 網址或略過；結果寫回對應表       |
+| `POST /jobs/:id/export`                         | 匯出到 YouTube（同一個任務再匯出只補上缺少的歌）；回 202 與事件游標   |
+| `GET /jobs/:id/export/csv`                      | 匯出 CSV（含 YouTube 與 song.link 連結）                              |
+| `GET /auth/google/youtube`                      | Incremental authorization：只在匯出前要 YouTube 權限                  |
+| `POST /auth/google/youtube/disconnect`          | 撤銷 YouTube 授權並刪除 token                                         |
+| `GET /events/ping`                              | SSE 連線測試：每 2 秒一則、共 30 則                                   |
 
 `POST /jobs` 的錯誤：本月次數用完回 429（附重置日），全站每日 Claude 預算用完回 503；系統原因失敗的任務會自動退還次數。
+
+人工確認與匯出的設計（投票寫回、token 加密、重試不重複加歌）見 [ADR-0006](docs/adr/0006-review-write-back-and-youtube-export.md)。
 
 ## 第 1 週上線清單
 
@@ -84,7 +96,7 @@ pnpm dev                          # web :3000、api :4000
    - `sudo bash scripts/ec2-bootstrap.sh`（Docker、Compose、2 GB swap、`/opt/trackport`）。
    - `api.<domain>` 的 A 記錄指向 EC2 的 Elastic IP。
 4. **SSM Parameter Store**（`/trackport/prod/` 底下，秘密用 SecureString）：
-   `API_DOMAIN`、`API_PUBLIC_URL`、`WEB_PUBLIC_URL`、`COOKIE_DOMAIN`、`SESSION_SECRET`、`ANTHROPIC_API_KEY`、`YOUTUBE_API_KEY`、`POSTGRES_PASSWORD`、`DATABASE_URL`（host 用 `postgres`）、`REDIS_URL`（`redis://redis:6379`）、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`ADMIN_GOOGLE_SUBS`。
+   `API_DOMAIN`、`API_PUBLIC_URL`、`WEB_PUBLIC_URL`、`COOKIE_DOMAIN`、`SESSION_SECRET`、`ANTHROPIC_API_KEY`、`YOUTUBE_API_KEY`、`POSTGRES_PASSWORD`、`DATABASE_URL`（host 用 `postgres`）、`REDIS_URL`（`redis://redis:6379`）、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`ADMIN_GOOGLE_SUBS`、`TOKEN_ENCRYPTION_KEY`、`MUSICBRAINZ_CONTACT`。
 5. **GitHub**：建立 `production` environment，設 secrets `EC2_HOST`、`EC2_SSH_KEY`；推到 `main` 後 CI 綠燈會自動部署。
 6. **Vercel**：匯入 repo，Root Directory 設 `apps/web`，環境變數 `NEXT_PUBLIC_API_URL=https://api.<domain>`，網域綁 `app.<domain>`。
 7. **驗收**：在 `https://app.<domain>` 登入 → 首頁顯示「本月剩 10 次」→ `/ping` 收到 30 則事件。

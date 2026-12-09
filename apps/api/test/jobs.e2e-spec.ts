@@ -105,6 +105,9 @@ const fakeYouTube: YouTubeClient = {
   async durations() {
     return new Map();
   },
+  async video() {
+    return null;
+  },
 };
 
 describe('Jobs (e2e)', () => {

@@ -6,12 +6,21 @@ export interface VideoResult {
   channel: string | null;
 }
 
+export interface VideoDetails extends VideoResult {
+  durationMs: number | null;
+}
+
 export interface YouTubeClient {
   /** search.list: up to `max` videos. Costs 100 units and one of the ~100 daily searches */
   search(query: string, max: number): Promise<VideoResult[]>;
   /** videos.list: durations in ms for up to 50 ids. Costs 1 unit */
   durations(videoIds: string[]): Promise<Map<string, number>>;
+  /** videos.list with title and channel, for a video the user pasted. Null if it does not exist. 1 unit */
+  video(videoId: string): Promise<VideoDetails | null>;
 }
+
+/** Shared with the web app, which checks a pasted link before sending it */
+export { parseVideoId } from '@trackport/contracts';
 
 /** DI token, so tests swap in a fake and local runs can replay recorded responses */
 export const YOUTUBE_CLIENT = Symbol.for('trackport.youtube-client');
@@ -49,7 +58,11 @@ interface SearchListResponse {
   items?: { id?: { videoId?: string }; snippet?: { title?: string; channelTitle?: string } }[];
 }
 interface VideosListResponse {
-  items?: { id?: string; contentDetails?: { duration?: string } }[];
+  items?: {
+    id?: string;
+    snippet?: { title?: string; channelTitle?: string };
+    contentDetails?: { duration?: string };
+  }[];
 }
 
 /** YouTube Data API v3 over an injectable fetch (live, record or replay) */
@@ -91,6 +104,21 @@ export class YouTubeApi implements YouTubeClient {
       if (item.id && ms !== null) out.set(item.id, ms);
     }
     return out;
+  }
+
+  async video(videoId: string): Promise<VideoDetails | null> {
+    const body = await this.get<VideosListResponse>('videos', {
+      part: 'snippet,contentDetails',
+      id: videoId,
+    });
+    const item = body.items?.[0];
+    if (!item?.id) return null;
+    return {
+      videoId: item.id,
+      title: decodeEntities(item.snippet?.title ?? ''),
+      channel: item.snippet?.channelTitle ? decodeEntities(item.snippet.channelTitle) : null,
+      durationMs: parseIsoDuration(item.contentDetails?.duration ?? ''),
+    };
   }
 
   private async get<T>(endpoint: string, params: Record<string, string>): Promise<T> {

@@ -20,7 +20,7 @@ export type TargetPlatform = z.infer<typeof TargetPlatform>;
 
 const nonEmptyLines = (text: string) => text.split(/\r?\n/).filter((l) => l.trim() !== '').length;
 
-/** POST /jobs body. Week 2 accepts pasted text only; screenshots and playlist URLs arrive in week 4 */
+/** POST /jobs body. Pasted text only for now; screenshots arrive in week 5 */
 export const CreateJobRequest = z.object({
   sourceType: z.literal('text'),
   text: z
@@ -87,8 +87,77 @@ export const JobResponse = z.object({
   error: z.string().nullable(),
   createdAt: z.iso.datetime({ offset: true }),
   tracks: z.array(JobTrack),
+  /**
+   * The last progress event at the time of this snapshot. A client opens the SSE stream with
+   * `?after=` this id, so it gets only what happened after the snapshot (nothing twice, no gap)
+   */
+  eventsCursor: z.string().nullable(),
+  /** The exported playlist; set once the first export created it */
+  playlistUrl: z.url().nullable(),
+  exportedAt: z.iso.datetime({ offset: true }).nullable(),
+  /** Why the last export failed; null after a successful one */
+  exportError: z.string().nullable(),
 });
 export type JobResponse = z.infer<typeof JobResponse>;
+
+/** A stored YouTube candidate of one track, for the review screen */
+export const ReviewCandidate = z.object({
+  id: z.uuid(),
+  videoId: z.string(),
+  title: z.string(),
+  channel: z.string().nullable(),
+  durationMs: z.number().int().nullable(),
+  /** Rule score 0..1 */
+  score: z.number(),
+  url: z.url(),
+});
+export type ReviewCandidate = z.infer<typeof ReviewCandidate>;
+
+export const ReviewTrack = JobTrack.extend({
+  /** Best first. A track answered by the mapping table has only the mapped video */
+  candidates: z.array(ReviewCandidate),
+});
+export type ReviewTrack = z.infer<typeof ReviewTrack>;
+
+/** GET /jobs/:id/tracks */
+export const JobTracksResponse = z.object({ tracks: z.array(ReviewTrack) });
+export type JobTracksResponse = z.infer<typeof JobTracksResponse>;
+
+/**
+ * PATCH /jobs/:id/tracks/:trackId. Works on any track, not only those waiting for review:
+ * pick a stored candidate, give any YouTube video by URL or id, or leave the track out
+ */
+export const ReviewTrackRequest = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('select'), candidateId: z.uuid() }),
+  z.object({ action: z.literal('video'), video: z.string().trim().min(1).max(300) }),
+  z.object({ action: z.literal('skip') }),
+]);
+export type ReviewTrackRequest = z.infer<typeof ReviewTrackRequest>;
+
+export const ReviewTrackResponse = z.object({
+  track: ReviewTrack,
+  /** reviewing turns into done once no track waits for review */
+  jobStatus: JobStatus,
+});
+export type ReviewTrackResponse = z.infer<typeof ReviewTrackResponse>;
+
+export const PlaylistPrivacy = z.enum(['private', 'unlisted', 'public']);
+export type PlaylistPrivacy = z.infer<typeof PlaylistPrivacy>;
+
+/** POST /jobs/:id/export. Exporting again adds only what the playlist does not have yet */
+export const ExportRequest = z.object({
+  target: z.literal('youtube'),
+  title: z.string().trim().min(1, '請輸入播放清單名稱').max(150, '名稱最多 150 字'),
+  privacy: PlaylistPrivacy.default('private'),
+});
+export type ExportRequest = z.infer<typeof ExportRequest>;
+
+/** 202 from POST /jobs/:id/export; open the SSE stream with `?after=eventsCursor` */
+export const ExportResponse = z.object({
+  status: z.literal('exporting'),
+  eventsCursor: z.string(),
+});
+export type ExportResponse = z.infer<typeof ExportResponse>;
 
 /**
  * Events on GET /jobs/:id/events (SSE). The SSE event name equals `type`; data is the JSON.
@@ -107,12 +176,26 @@ export const JobEvent = z.discriminatedUnion('type', [
     reason: z.literal('youtube_quota'),
     until: z.iso.datetime({ offset: true }),
   }),
+  /** Export progress; a `status` done follows the final one (state done or failed) */
+  z.object({
+    type: z.literal('export'),
+    state: z.enum(['running', 'done', 'failed']),
+    /** Videos in the playlist that came from this job, out of `total` to export */
+    added: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+    /** Videos YouTube refused (deleted or private); left out of the playlist */
+    unavailable: z.number().int().nonnegative(),
+    playlistUrl: z.url().nullable(),
+    error: z.string().nullable(),
+    /** The YouTube authorization is gone or lacks the scope: connect the account again */
+    reauthorize: z.boolean(),
+  }),
 ]);
 export type JobEvent = z.infer<typeof JobEvent>;
 
 /**
  * The pipeline has stopped: done, failed, or reviewing (some tracks wait for the user to
- * confirm). The SSE stream ends on these.
+ * confirm). The SSE stream ends on these. An export moves a done job to exporting and back.
  */
 export const isTerminalStatus = (s: JobStatus) =>
   s === 'done' || s === 'failed' || s === 'reviewing';

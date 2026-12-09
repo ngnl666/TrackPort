@@ -7,6 +7,7 @@ import { LogoutButton } from './logout-button';
 const LOGIN_MESSAGES: Record<string, string> = {
   failed: '登入失敗，請再試一次。',
   expired: '登入逾時，請再試一次。',
+  required: '請先登入。',
 };
 
 export default function Home({ searchParams }: PageProps<'/'>) {

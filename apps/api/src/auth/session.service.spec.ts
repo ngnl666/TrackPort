@@ -26,13 +26,40 @@ describe('SessionService', () => {
   });
 
   it('rejects an OAuth transaction token as a session (different audience)', async () => {
-    const tx = await svc.signOAuthTx({ state: 's', nonce: 'n', codeVerifier: 'v' });
+    const tx = await svc.signOAuthTx({
+      state: 's',
+      nonce: 'n',
+      codeVerifier: 'v',
+      purpose: 'login',
+    });
     await expect(svc.verifySession(tx)).resolves.toBeNull();
     await expect(svc.verifyOAuthTx(tx)).resolves.toEqual({
       state: 's',
       nonce: 'n',
       codeVerifier: 'v',
+      purpose: 'login',
     });
+  });
+
+  it('keeps the user and a safe return path for a YouTube authorization', async () => {
+    const sign = (returnTo: string) =>
+      svc.signOAuthTx({
+        state: 's',
+        nonce: 'n',
+        codeVerifier: 'v',
+        purpose: 'youtube',
+        userId: 'u1',
+        returnTo,
+      });
+    await expect(svc.verifyOAuthTx(await sign('/jobs/abc-123'))).resolves.toMatchObject({
+      purpose: 'youtube',
+      userId: 'u1',
+      returnTo: '/jobs/abc-123',
+    });
+    // Anything that could leave the web app falls back to its home page
+    for (const evil of ['//evil.com', 'https://evil.com', '/\\evil.com', '/jobs?x=1']) {
+      await expect(svc.verifyOAuthTx(await sign(evil))).resolves.toMatchObject({ returnTo: '/' });
+    }
   });
 
   it('rejects a token signed with another key', async () => {

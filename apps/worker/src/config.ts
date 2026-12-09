@@ -23,6 +23,11 @@ export interface WorkerConfig {
   /** Daily YouTube budget; search.list has its own cap of about 100 calls */
   youtubeSearchesPerDay: number;
   youtubeUnitsPerDay: number;
+  /** Refreshes users' YouTube tokens for export; the same OAuth client as login */
+  googleClientId?: string;
+  googleClientSecret?: string;
+  /** 32 bytes, base64: AES-GCM key for OAuth tokens at rest. Unset: YouTube export is off */
+  tokenEncryptionKey?: string;
 }
 
 export const WORKER_CONFIG = Symbol.for('trackport.worker-config');

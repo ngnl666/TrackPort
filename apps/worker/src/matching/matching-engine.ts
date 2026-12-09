@@ -50,6 +50,8 @@ export interface SearchCache {
 
 /** Per-job hooks: the job owner's role decides whether Claude may run; spend gets recorded */
 export interface MatchContext {
+  /** The job owner; their own manual picks win over the shared mapping */
+  userId?: string;
   mayUseClaude(): Promise<boolean>;
   recordClaudeCall(call: LlmCallRecord): Promise<void>;
 }
@@ -70,6 +72,7 @@ const MIN_JUDGE_CONFIDENCE = 0.7;
 
 /**
  * The matching cascade from the spec, cheapest first:
+ *   0. the user's own earlier pick for the song      (free; see mapping_votes)
  *   1. mapping table by normalized artist|title      (free)
  *   2. MusicBrainz -> canonical track -> mapping table (free, 1 req/s)
  *   3. YouTube search, charged to the quota budget   (100 units)
@@ -84,8 +87,10 @@ export class MatchingEngine {
 
     // 1. Exact key straight after parsing
     const byAlias = await this.deps.mappings.findByAlias(key);
-    if (byAlias?.video) return this.fromMapping(byAlias.video);
     let canonicalTrackId = byAlias?.canonicalTrackId ?? null;
+    const mine = await this.userChoice(canonicalTrackId, ctx);
+    if (mine) return this.fromMapping(mine);
+    if (byAlias?.video) return this.fromMapping(byAlias.video);
 
     // 2. MusicBrainz identifies the recording; its canonical track may already be mapped
     const recording = await this.lookupRecording(track);
@@ -98,7 +103,9 @@ export class MatchingEngine {
         durationMs: recording.durationMs,
       });
       await this.deps.mappings.linkAlias(key, canonicalTrackId);
-      const mapped = await this.deps.mappings.findByCanonical(canonicalTrackId);
+      const mapped =
+        (await this.userChoice(canonicalTrackId, ctx)) ??
+        (await this.deps.mappings.findByCanonical(canonicalTrackId));
       if (mapped) return this.fromMapping(mapped);
     }
 
@@ -152,6 +159,11 @@ export class MatchingEngine {
       [key],
     );
     return { ...base, canonicalTrackId, status: 'matched', selected, decidedBy };
+  }
+
+  private async userChoice(canonicalTrackId: string | null, ctx: MatchContext) {
+    if (!canonicalTrackId || !ctx.userId) return null;
+    return this.deps.mappings.findUserChoice(canonicalTrackId, ctx.userId);
   }
 
   private fromMapping(video: MappedVideo): MatchResult {

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JobFailure, QuotaExhausted } from '../errors.js';
-import { decodeEntities, parseIsoDuration, songlinkUrl, YouTubeApi } from './youtube.adapter.js';
+import {
+  decodeEntities,
+  parseIsoDuration,
+  parseVideoId,
+  songlinkUrl,
+  YouTubeApi,
+} from './youtube.adapter.js';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -9,6 +15,36 @@ describe('decodeEntities', () => {
     expect(decodeEntities('Don&#39;t Stop &amp; &quot;Go&quot; &#12354;')).toBe(
       `Don't Stop & "Go" あ`,
     );
+  });
+});
+
+describe('parseVideoId', () => {
+  it('reads the id from every link a user is likely to paste', () => {
+    for (const input of [
+      'dQw4w9WgXcQ',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s',
+      'youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://youtu.be/dQw4w9WgXcQ?si=abc',
+      'https://m.youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD',
+      'https://www.youtube.com/shorts/dQw4w9WgXcQ',
+      'https://www.youtube.com/embed/dQw4w9WgXcQ',
+      '  https://www.youtube.com/live/dQw4w9WgXcQ  ',
+    ]) {
+      expect(parseVideoId(input), input).toBe('dQw4w9WgXcQ');
+    }
+  });
+
+  it('refuses other sites, playlists and malformed ids', () => {
+    for (const input of [
+      'https://evil.com/watch?v=dQw4w9WgXcQ',
+      'https://www.youtube.com/playlist?list=PL123',
+      'https://youtu.be/short',
+      'hello world',
+      '',
+    ]) {
+      expect(parseVideoId(input), input).toBeNull();
+    }
   });
 });
 

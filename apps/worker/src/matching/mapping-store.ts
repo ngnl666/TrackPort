@@ -3,6 +3,7 @@ import {
   canonicalTracks,
   desc,
   eq,
+  mappingVotes,
   platformMappings,
   sql,
   trackAliases,
@@ -41,7 +42,13 @@ export interface MappingStore {
   linkAlias(key: string, canonicalTrackId: string): Promise<void>;
   /** Write a decided match back so the next time this song costs nothing */
   save(mapping: MappedVideo, aliasKeys: string[]): Promise<void>;
+  /** The video this user picked by hand for the track, if any; beats the shared mapping for them */
+  findUserChoice(canonicalTrackId: string, userId: string): Promise<MappedVideo | null>;
+  /** Records the user's pick (one per user and track) and returns how many users picked that video */
+  vote(userId: string, canonicalTrackId: string, videoId: string): Promise<number>;
 }
+
+export const MAPPING_STORE = Symbol.for('trackport.mapping-store');
 
 const HOT_TTL_SECONDS = 30 * 24 * 60 * 60;
 /** Spec key layout: map:{platform}:{normalized_artist}:{normalized_title} */
@@ -77,26 +84,64 @@ export class PgMappingStore implements MappingStore {
       ),
     });
     if (!mapping) return null;
-    // platform_mappings stores only the id; the title shown to users comes from the candidate
-    const [shown] = await this.db
-      .select({ title: trackCandidates.title, channel: trackCandidates.artist })
-      .from(trackCandidates)
-      .where(
-        and(
-          eq(trackCandidates.provider, 'youtube'),
-          eq(trackCandidates.externalId, mapping.externalId),
-        ),
-      )
-      .orderBy(desc(trackCandidates.score))
-      .limit(1);
+    const shown = await this.displayFields(mapping.externalId);
     return {
       canonicalTrackId,
       videoId: mapping.externalId,
-      title: shown?.title ?? mapping.externalId,
-      channel: shown?.channel ?? null,
+      ...shown,
       confidence: mapping.confidence,
       source: mapping.source,
     };
+  }
+
+  async findUserChoice(canonicalTrackId: string, userId: string): Promise<MappedVideo | null> {
+    const vote = await this.db.query.mappingVotes.findFirst({
+      where: and(
+        eq(mappingVotes.userId, userId),
+        eq(mappingVotes.platform, 'youtube'),
+        eq(mappingVotes.canonicalTrackId, canonicalTrackId),
+      ),
+    });
+    if (!vote) return null;
+    return {
+      canonicalTrackId,
+      videoId: vote.externalId,
+      ...(await this.displayFields(vote.externalId)),
+      confidence: 1,
+      source: 'user',
+    };
+  }
+
+  async vote(userId: string, canonicalTrackId: string, videoId: string): Promise<number> {
+    await this.db
+      .insert(mappingVotes)
+      .values({ userId, canonicalTrackId, platform: 'youtube', externalId: videoId })
+      .onConflictDoUpdate({
+        target: [mappingVotes.userId, mappingVotes.platform, mappingVotes.canonicalTrackId],
+        set: { externalId: videoId },
+      });
+    const [row] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(mappingVotes)
+      .where(
+        and(
+          eq(mappingVotes.platform, 'youtube'),
+          eq(mappingVotes.canonicalTrackId, canonicalTrackId),
+          eq(mappingVotes.externalId, videoId),
+        ),
+      );
+    return row?.n ?? 0;
+  }
+
+  /** platform_mappings and votes store only the id; the title shown comes from a candidate */
+  private async displayFields(videoId: string) {
+    const [shown] = await this.db
+      .select({ title: trackCandidates.title, channel: trackCandidates.artist })
+      .from(trackCandidates)
+      .where(and(eq(trackCandidates.provider, 'youtube'), eq(trackCandidates.externalId, videoId)))
+      .orderBy(desc(trackCandidates.score))
+      .limit(1);
+    return { title: shown?.title ?? videoId, channel: shown?.channel ?? null };
   }
 
   async upsertCanonical(input: CanonicalInput): Promise<string> {

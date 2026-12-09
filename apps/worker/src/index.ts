@@ -5,19 +5,32 @@ export {
   type Recording,
 } from './adapters/musicbrainz.adapter.js';
 export {
+  parseVideoId,
   songlinkUrl,
   YOUTUBE_CLIENT,
   YouTubeApi,
   youtubeUrl,
+  type VideoDetails,
   type VideoResult,
   type YouTubeClient,
 } from './adapters/youtube.adapter.js';
+export {
+  PLAYLIST_COSTS,
+  PlaylistGone,
+  playlistUrl,
+  YOUTUBE_PLAYLISTS,
+  YouTubePlaylistApi,
+  type PlaylistClient,
+  type PlaylistClientFactory,
+} from './adapters/youtube-playlists.js';
 export { BudgetService } from './budget.service.js';
 export { WORKER_CONFIG, type WorkerConfig } from './config.js';
 export { ConversionQueue, CONVERSION_QUEUE } from './conversion-queue.js';
 export { tracksToCsv } from './csv.js';
-export { JobFailure, QuotaExhausted } from './errors.js';
-export { createRecordingFetch, type ExternalApiMode } from './http/recording-fetch.js';
+export { EXPORT_QUEUE, ExportQueue } from './export/export-queue.js';
+export { ExportProcessor, type ExportJobData } from './export/export.processor.js';
+export { failures, JobFailure, QuotaExhausted } from './errors.js';
+export { createRecordingFetch, HTTP_FETCH, type ExternalApiMode } from './http/recording-fetch.js';
 export { JobEventsService, jobEventsKey, type StoredJobEvent } from './job-events.service.js';
 export { loadJobTracks, toJobTrack } from './job-view.js';
 export { ARBITER, ClaudeArbiter, type Arbiter, type ArbiterVerdict } from './llm/arbiter.js';
@@ -30,7 +43,12 @@ export {
   type ParsedTrack,
   type TrackParser,
 } from './llm/track-parser.js';
-export type { MappedVideo, MappingStore } from './matching/mapping-store.js';
+export {
+  MAPPING_STORE,
+  PgMappingStore,
+  type MappedVideo,
+  type MappingStore,
+} from './matching/mapping-store.js';
 export {
   MatchingEngine,
   type MatchContext,
@@ -38,7 +56,21 @@ export {
   type QuotaBudget,
 } from './matching/matching-engine.js';
 export { aliasKey, normalizeText } from './matching/normalize.js';
-export { quotaDay, YouTubeQuotaBudget } from './matching/quota-budget.js';
+export { quotaDay, YOUTUBE_QUOTA, YouTubeQuotaBudget } from './matching/quota-budget.js';
+export {
+  GOOGLE_TOKENS,
+  GoogleTokenStore,
+  YOUTUBE_SCOPE,
+  type AccessTokenSource,
+  type GrantedTokens,
+} from './oauth/google-tokens.js';
+export { TokenCipher, tokenContext } from './oauth/token-cipher.js';
+export {
+  PROMOTE_VOTES,
+  ReviewError,
+  TrackReviewService,
+  type Reviewer,
+} from './review/track-review.service.js';
 export { decide, scoreCandidate, THRESHOLDS } from './matching/score.js';
 export { PipelineModule } from './pipeline.module.js';
 export { WorkerModule } from './worker.module.js';

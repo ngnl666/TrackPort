@@ -113,6 +113,10 @@ export const conversionJobs = pgTable(
     idempotencyKey: text('idempotency_key').notNull(),
     quotaRefunded: boolean('quota_refunded').notNull().default(false),
     error: text('error'),
+    /** When the last export to the target platform finished */
+    exportedAt: timestamp('exported_at', { withTimezone: true }),
+    /** Why the last export failed; cleared when the next one starts */
+    exportError: text('export_error'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -206,6 +210,30 @@ export const platformMappings = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.platform, t.canonicalTrackId] })],
+);
+
+/**
+ * One user's manual choice for a song: their own next jobs use it at once, and the shared
+ * mapping follows only when enough users agree (or an admin decided), so one account cannot
+ * rewrite the site-wide answer for everybody.
+ */
+export const mappingVotes = pgTable(
+  'mapping_votes',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    canonicalTrackId: uuid('canonical_track_id')
+      .notNull()
+      .references(() => canonicalTracks.id, { onDelete: 'cascade' }),
+    platform: platform('platform').notNull(),
+    externalId: text('external_id').notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.platform, t.canonicalTrackId] }),
+    index('mapping_votes_track_idx').on(t.platform, t.canonicalTrackId, t.externalId),
+  ],
 );
 
 /**

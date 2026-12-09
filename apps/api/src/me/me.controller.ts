@@ -4,6 +4,7 @@ import { and, type Database, eq, usageCounters } from '@trackport/db';
 import { CurrentSession, SessionGuard } from '../auth/session.guard.js';
 import type { Session } from '../auth/session.service.js';
 import { UsersService } from '../auth/users.service.js';
+import { GOOGLE_TOKENS, type GoogleTokenStore } from '@trackport/worker';
 import { DB } from '../infra/tokens.js';
 
 @Controller('me')
@@ -12,6 +13,7 @@ export class MeController {
   constructor(
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(DB) private readonly db: Database,
+    @Inject(GOOGLE_TOKENS) private readonly tokens: GoogleTokenStore | null,
   ) {}
 
   private async user(session: Session) {
@@ -23,7 +25,14 @@ export class MeController {
   @Get()
   async me(@CurrentSession() session: Session): Promise<MeResponse> {
     const u = await this.user(session);
-    return { id: u.id, email: u.email, name: u.name, avatarUrl: u.avatarUrl, role: u.role };
+    return {
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      avatarUrl: u.avatarUrl,
+      role: u.role,
+      youtubeConnected: (await this.tokens?.hasYouTube(u.id)) ?? false,
+    };
   }
 
   /** Powers the "N jobs left this month" UI; admins are unlimited, so limit and remaining are null */
