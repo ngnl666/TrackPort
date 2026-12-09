@@ -31,11 +31,12 @@ import {
   GOOGLE_TOKENS,
   PlaylistGone,
   quotaDay,
+  TokenCipher,
   TRACK_PARSER,
   YOUTUBE_CLIENT,
   YOUTUBE_PLAYLISTS,
   YOUTUBE_SCOPE,
-  type GoogleTokenStore,
+  GoogleTokenStore,
   type PlaylistClientFactory,
   type TrackParser,
   type YouTubeClient,
@@ -407,6 +408,35 @@ describe('Review and YouTube export (e2e)', () => {
     const last = (await events(exportJobId)).filter((e) => e.type === 'export').at(-1);
     expect(last).toMatchObject({ state: 'failed', reauthorize: true });
     youtubeAccount.revoked = false;
+  });
+
+  it('asks to connect again when the tokens were encrypted with another key', async () => {
+    // As if TOKEN_ENCRYPTION_KEY changed after the user connected
+    const otherKey = new GoogleTokenStore(
+      handle.db,
+      new TokenCipher(Buffer.alloc(32, 7).toString('base64')),
+      { clientId: 'id', clientSecret: 'secret' },
+    );
+    const grant = {
+      accessToken: 'old-access',
+      refreshToken: 'old-refresh',
+      expiresInS: 3600,
+      scopes: ['openid', YOUTUBE_SCOPE],
+    };
+    const tokens = app.get<GoogleTokenStore>(GOOGLE_TOKENS);
+    const tokenRow = () =>
+      handle.db.query.oauthAccounts.findFirst({ where: eq(oauthAccounts.userId, ids[1]!) });
+
+    await otherKey.save(ids[1]!, subs[1]!, grant);
+    await expect(tokens.accessToken(ids[1]!)).rejects.toMatchObject({
+      code: 'youtube_reauthorize',
+    });
+    expect(await tokenRow()).toMatchObject({ accessTokenEnc: null, refreshTokenEnc: null });
+
+    await otherKey.save(ids[1]!, subs[1]!, grant);
+    const me = MeResponse.parse((await http().get('/me').set('Cookie', cookies[1]!)).body);
+    expect(me.youtubeConnected).toBe(false);
+    expect((await tokenRow())!.refreshTokenEnc).toBeNull();
   });
 
   it('refuses to export while tracks still wait for review', async () => {

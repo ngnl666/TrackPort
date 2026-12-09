@@ -26,6 +26,7 @@
 - 回來時沿用同一個 callback，由簽章 cookie 裡的 `purpose` 分辨是登入還是授權。要求：瀏覽器仍是同一個 session、Google `sub` 和登入的帳號相同、使用者真的勾了 YouTube 權限。`returnTo` 只接受站內路徑，避免 open redirect。
 - Token 以 AES-256-GCM 加密存進 `oauth_accounts`，格式 `v1.<iv>.<密文+tag>`，金鑰 `TOKEN_ENCRYPTION_KEY` 只放在環境變數（正式環境在 SSM）。「使用者 ID、平台、token 種類」作為 AAD：密文被搬到別人那一列，或 access 和 refresh 對調，都會解密失敗。
 - Worker 在 access token 到期前一分鐘用 refresh token 換新；收到 `invalid_grant` 就清掉 token，請使用者重新連結。
+- 金鑰換了或遺失時，舊的 refresh token 解不開，處理方式和 `invalid_grant` 相同：清掉 token，畫面改成「連結 YouTube 帳號」，而不是每次匯出都以一般錯誤失敗。access token 解不開時只當成快取失效，改用 refresh token 換一張新的。
 
 ### 匯出
 

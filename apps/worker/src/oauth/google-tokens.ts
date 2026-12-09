@@ -75,7 +75,10 @@ export class GoogleTokenStore implements AccessTokenSource {
 
   async hasYouTube(userId: string): Promise<boolean> {
     const row = await this.row(userId);
-    return !!row?.refreshTokenEnc && row.scopes.includes(YOUTUBE_SCOPE);
+    if (!row?.refreshTokenEnc || !row.scopes.includes(YOUTUBE_SCOPE)) return false;
+    // A token the current key cannot open is as good as none: show "connect" instead of
+    // "connected" and let the user grant again
+    return (await this.open(userId, row.refreshTokenEnc, 'refresh')) !== null;
   }
 
   async accessToken(userId: string, opts: { forceRefresh?: boolean } = {}): Promise<string> {
@@ -86,13 +89,12 @@ export class GoogleTokenStore implements AccessTokenSource {
     const fresh =
       row.accessTokenEnc && row.expiresAt && row.expiresAt.getTime() - EXPIRY_SLACK_MS > Date.now();
     if (fresh && !opts.forceRefresh) {
-      return this.cipher.decrypt(row.accessTokenEnc!, tokenContext(userId, 'google', 'access'));
+      const access = await this.open(userId, row.accessTokenEnc!, 'access');
+      if (access !== null) return access;
     }
-    return this.refresh(
-      userId,
-      row.providerAccountId,
-      this.cipher.decrypt(row.refreshTokenEnc, tokenContext(userId, 'google', 'refresh')),
-    );
+    const refreshToken = await this.open(userId, row.refreshTokenEnc, 'refresh');
+    if (refreshToken === null) throw failures.youtubeReauthorize();
+    return this.refresh(userId, row.providerAccountId, refreshToken);
   }
 
   /** Revokes the grant at Google (best effort) and forgets the tokens */
@@ -100,7 +102,7 @@ export class GoogleTokenStore implements AccessTokenSource {
     const row = await this.row(userId);
     if (!row) return;
     const token = row.refreshTokenEnc
-      ? this.cipher.decrypt(row.refreshTokenEnc, tokenContext(userId, 'google', 'refresh'))
+      ? await this.open(userId, row.refreshTokenEnc, 'refresh')
       : null;
     await this.db
       .delete(oauthAccounts)
@@ -129,12 +131,7 @@ export class GoogleTokenStore implements AccessTokenSource {
     if (res.status === 400 || res.status === 401) {
       // invalid_grant: revoked by the user, or the 7-day limit of an app in Testing mode.
       // Forget the dead token so the UI asks to connect again instead of failing every export
-      if (body.error === 'invalid_grant') {
-        await this.db
-          .update(oauthAccounts)
-          .set({ accessTokenEnc: null, refreshTokenEnc: null })
-          .where(and(eq(oauthAccounts.userId, userId), eq(oauthAccounts.provider, 'google')));
-      }
+      if (body.error === 'invalid_grant') await this.forget(userId);
       throw failures.youtubeReauthorize();
     }
     if (!res.ok || !body.access_token)
@@ -146,6 +143,33 @@ export class GoogleTokenStore implements AccessTokenSource {
       scopes: body.scope?.split(' ') ?? [YOUTUBE_SCOPE],
     });
     return body.access_token;
+  }
+
+  /**
+   * Decrypts one stored token, or returns null when it cannot be opened (TOKEN_ENCRYPTION_KEY
+   * changed or lost, or the value was tampered with). A bad access token is only a cache miss,
+   * since the refresh token gets a new one. A bad refresh token makes the grant unusable for good:
+   * forget it so callers ask the user to connect again, instead of every export failing with a
+   * generic error.
+   */
+  private async open(
+    userId: string,
+    stored: string,
+    kind: 'access' | 'refresh',
+  ): Promise<string | null> {
+    try {
+      return this.cipher.decrypt(stored, tokenContext(userId, 'google', kind));
+    } catch {
+      if (kind === 'refresh') await this.forget(userId);
+      return null;
+    }
+  }
+
+  private async forget(userId: string): Promise<void> {
+    await this.db
+      .update(oauthAccounts)
+      .set({ accessTokenEnc: null, refreshTokenEnc: null })
+      .where(and(eq(oauthAccounts.userId, userId), eq(oauthAccounts.provider, 'google')));
   }
 
   private row(userId: string) {
