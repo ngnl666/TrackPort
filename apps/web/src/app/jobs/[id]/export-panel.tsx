@@ -34,6 +34,8 @@ export function ExportPanel({
   job,
   toReview,
   matched,
+  videos,
+  repeats,
   youtubeConnected,
   youtubeOutcome,
   progress,
@@ -42,6 +44,10 @@ export function ExportPanel({
   job: JobResponse;
   toReview: number;
   matched: number;
+  /** Distinct videos among matched tracks: what the playlist will hold */
+  videos: number;
+  /** 1-based positions of tracks whose video an earlier track already uses */
+  repeats: { position: number; sameAs: number }[];
   youtubeConnected: boolean;
   youtubeOutcome: string | null;
   progress: ExportProgress | null;
@@ -96,9 +102,18 @@ export function ExportPanel({
         </p>
       )}
 
+      {repeats.length > 0 && toReview === 0 && (
+        <p className="text-muted">
+          {repeats.map((r) => `第 ${r.position} 首和第 ${r.sameAs} 首`).join('、')}
+          是同一支影片，播放清單裡只會出現一次。
+        </p>
+      )}
+
       {exporting ? (
         <p role="status" aria-live="polite">
-          {progress ? `正在加入播放清單：${progress.added} / ${progress.total} 首` : '準備匯出中…'}
+          {progress
+            ? `正在加入播放清單：${progress.added} / ${progress.total} 支影片`
+            : '準備匯出中…'}
           {progress &&
             progress.unavailable > 0 &&
             `（${progress.unavailable} 支影片已無法播放，略過）`}
@@ -164,7 +179,7 @@ export function ExportPanel({
           >
             {job.playlistUrl
               ? `更新播放清單（只加入還沒有的歌）`
-              : `建立 YouTube 播放清單（${matched} 首）`}
+              : `建立 YouTube 播放清單（${videos} 支影片）`}
           </button>
           {error && (
             <p role="alert" className={alertClass}>

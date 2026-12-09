@@ -229,6 +229,15 @@ export function JobProgress({
   }
 
   const matched = tracks.filter((t) => t.status === 'matched').length;
+  // The export adds each video once (see ExportProcessor), so say which tracks collapse
+  const firstWithVideo = new Map<string, number>();
+  const repeats: { position: number; sameAs: number }[] = [];
+  for (const t of tracks) {
+    if (t.status !== 'matched' || !t.youtube) continue;
+    const first = firstWithVideo.get(t.youtube.videoId);
+    if (first === undefined) firstWithVideo.set(t.youtube.videoId, t.position);
+    else repeats.push({ position: t.position + 1, sameAs: first + 1 });
+  }
   const toReview = tracks.filter((t) => t.status === 'needs_review').length;
   const fromMapping = tracks.filter((t) => t.youtube?.source === 'mapping').length;
   const pipelineDone = settled || job.status === 'exporting';
@@ -316,6 +325,8 @@ export function JobProgress({
           job={job}
           toReview={toReview}
           matched={matched}
+          videos={firstWithVideo.size}
+          repeats={repeats}
           youtubeConnected={youtubeConnected}
           youtubeOutcome={youtubeOutcome}
           progress={exportProgress}
