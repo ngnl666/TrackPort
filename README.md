@@ -27,7 +27,7 @@ pnpm install
 cp .env.example .env              # 填 SESSION_SECRET（openssl rand -base64 48）
 cp apps/web/.env.example apps/web/.env.local
 pnpm infra:up                     # Postgres 17、Redis 8
-pnpm --filter @trackport/db build && DATABASE_URL=postgres://trackport:trackport@localhost:5432/trackport pnpm db:migrate
+pnpm --filter @trackport/db build && pnpm db:migrate   # 讀根目錄 .env 的 DATABASE_URL
 pnpm dev                          # web :3000、api :4000
 ```
 

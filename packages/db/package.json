@@ -18,7 +18,7 @@
     "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "generate": "drizzle-kit generate",
-    "migrate": "node dist/migrate.js"
+    "migrate": "node --env-file-if-exists=../../.env dist/migrate.js"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
