@@ -1441,7 +1441,7 @@ window.ARCH = {
   // "比對評分" tab: how one YouTube candidate is scored, who decides at each score, real cases
   scoring: {
     summary:
-      '規則評分處理大多數歌；只有規則沒把握的中間地帶才交給 Claude，Claude 也沒把握就留給使用者確認。昂貴、不確定的 LLM 永遠是最後一道，而不是第一道。',
+      '規則評分處理大多數歌；只有規則沒把握的中間地帶才交給 Claude，Claude 也沒把握就留給使用者確認。昂貴、不確定的 LLM 永遠是最後一道，而不是第一道。總分除以理論最高分（1.2）而不是封頂在 1，強的候選才不會並列第一。',
     weights: [
       {
         label: '歌名',
@@ -1463,13 +1463,22 @@ window.ARCH = {
       {
         label: '版本不符',
         delta: -0.3,
-        how: 'live、cover、remix、karaoke、翻唱、現場…而使用者沒有指定這個版本',
+        how: 'live、cover、remix、KTV、粉絲直拍、Performance Video、Dance Practice、THE FIRST TAKE、頒獎典禮…而使用者沒有指定；60 秒以下的片段；指定的版本影片沒提到',
       },
-      { label: '非官方上傳', delta: -0.15, how: '中字、中文歌詞、繁中、lyrics、sub、fan made…' },
       {
-        label: '官方上傳',
+        label: '非官方上傳',
+        delta: -0.15,
+        how: '中字、中文歌詞、繁中、lyrics、sub、fan made…，或標題有 2 個以上 hashtag',
+      },
+      {
+        label: '官方 MV',
         delta: 0.15,
-        how: '標題有 Official MV／Official Audio，或頻道是 `- Topic`、VEVO、歌手本人',
+        how: '標題有 Official MV／Official Music Video／[MV]／官方',
+      },
+      {
+        label: '其他官方上傳',
+        delta: 0.12,
+        how: 'Official Audio、Visualizer，或頻道是 `- Topic`、VEVO、歌手本人；略低於 MV，兩者才不會並列',
       },
       { label: '搜尋排名', delta: 0.05, how: '第 1 筆 +0.05，往後遞減' },
     ],
@@ -1496,7 +1505,7 @@ window.ARCH = {
         problem:
           '官方 MV 只寫藝名「V」，比對不到本名，歌手分數 0；粉絲中字版把各種名字都塞進標題，反而拿滿分。',
         before: '中字版 0.92、官方 MV 0.67 → 規則直接選中字版',
-        after: '解析時取得藝名 V，並對中字扣分 → 官方 MV 1.0、中字版 0.775 → 規則選官方 MV',
+        after: '解析時取得藝名 V，並對中字扣分 → 官方 MV 0.89、中字版 0.65 → 規則選官方 MV',
         decidedBy: '規則',
       },
       {
@@ -1528,10 +1537,10 @@ window.ARCH = {
     validation: [
       {
         title: '同一次搜尋算兩種正確率',
-        how: '評測腳本同時算出「第一筆」baseline（第 2 週做法）與引擎最終選擇的正確率，差距就是評分與仲裁的價值。',
+        how: '評測腳本同時算出「第一筆」baseline（第 2 週做法）與引擎最終選擇的正確率。50 首評測集第一次跑：引擎 72% 反而低於 baseline 82%；修正評分、解析與標註後，引擎 88%、baseline 78%。',
       },
       {
-        title: '門檻表決定門檻',
+        title: '門檻表決定門檻（0.75）',
         how: '列出「最高分 ≥ 門檻就自動採用」時的涵蓋率與準確率，從中選出 `THRESHOLDS`，門檻有數據根據。',
       },
       {

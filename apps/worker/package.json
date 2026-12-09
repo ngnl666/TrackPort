@@ -17,7 +17,8 @@
     "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "eval": "node --env-file-if-exists=../../.env scripts/eval.ts"
+    "eval": "node --env-file-if-exists=../../.env scripts/eval.ts",
+    "eval:label": "node --env-file-if-exists=../../.env scripts/label.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

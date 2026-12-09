@@ -36,10 +36,11 @@ export interface ScoreBreakdown {
 }
 
 /**
- * Initial values, to be tuned against the labelled eval set (the eval script prints accuracy and
- * coverage at each threshold). At or above AUTO_ACCEPT the rule decides alone; between JUDGE and
- * AUTO_ACCEPT, or when the top two are too close, Claude arbitrates; below JUDGE the track goes
- * to manual review.
+ * At or above AUTO_ACCEPT the rule decides alone; between JUDGE and AUTO_ACCEPT, or when the top
+ * two are too close, Claude arbitrates; below JUDGE the track goes to manual review.
+ * Chosen from the eval threshold table (50 songs, 2026-12-09): at 0.75 the rule decides 90% of
+ * the songs with 93.3% precision; 0.85 raises precision to 97.4% but decides only 76%.
+ * Re-run `pnpm --filter @trackport/worker eval` (replay) after changing the scoring.
  */
 export const THRESHOLDS = {
   autoAccept: 0.75,
@@ -48,12 +49,18 @@ export const THRESHOLDS = {
   minMargin: 0.05,
 } as const;
 
-/** Words that mark a different recording than the original */
+/**
+ * Words that mark a different recording or a non-music upload: covers and remixes, live and TV
+ * performances, fan cams, dance videos, karaoke. Found in the eval set: KTV versions, THE FIRST
+ * TAKE sessions, fancams, performance videos and award-show clips all beat the official upload
+ */
 const VARIANT_WORDS = [
   'live',
   'cover',
+  'covered',
   'remix',
   'karaoke',
+  'ktv',
   'instrumental',
   'reaction',
   'acoustic',
@@ -62,11 +69,29 @@ const VARIANT_WORDS = [
   'sped up',
   'slowed',
   '8d',
+  'the first take',
+  'fancam',
+  'performance video',
+  'dance practice',
+  'mirrored',
+  'stage',
+  'rehearsal',
+  'concert',
+  'tour',
+  'awards',
+  'clip',
+  'shorts',
+  'inkigayo',
+  'music bank',
   '現場',
   '翻唱',
   '伴奏',
+  '伴唱',
+  '卡拉',
   '純音樂',
   '演唱會',
+  '演唱会',
+  '직캠',
   'カバー',
   '弾いてみた',
   '歌ってみた',
@@ -78,6 +103,7 @@ const UNOFFICIAL_WORDS = [
   '中文字幕',
   '中文歌詞',
   '歌詞',
+  '歌词',
   '繁中',
   '簡中',
   '韓中',
@@ -85,8 +111,10 @@ const UNOFFICIAL_WORDS = [
   '日中',
   '中英',
   '字幕',
+  '가사',
   'lyrics',
   'lyric',
+  'pinyin',
   'eng sub',
   'engsub',
   'fmv',
@@ -96,12 +124,29 @@ const UNOFFICIAL_WORDS = [
 ];
 const SUBBED = /(^|[^\p{L}])subs?(bed)?([^\p{L}]|$)/u;
 
-/** Only official uploads say these; worth as much as the fan-upload penalty takes away */
-const OFFICIAL_TITLE =
-  /official (music )?video|official (mv|m\/v|audio|visualizer|lyric video)|官方/;
+/** An official music video: the version people usually mean */
+const OFFICIAL_VIDEO = /official (music )?video|official (mv|m\/v)|\[mv\]|官方/;
+/** Other official uploads (audio, visualizer, Topic and VEVO channels): right, but second choice */
+const OFFICIAL_OTHER = /official (audio|visualizer|lyric video)/;
 
-const OFFICIAL_BONUS = 0.15;
+const OFFICIAL_VIDEO_BONUS = 0.15;
+/** Slightly less than a video, so an official MV and its official audio do not tie */
+const OFFICIAL_OTHER_BONUS = 0.12;
 const UNOFFICIAL_PENALTY = 0.15;
+/** Short uploads are clips, not the song */
+const MIN_SONG_MS = 60_000;
+
+/** The best possible raw score: all components full plus the video bonus and the rank bonus */
+const MAX_RAW = 0.45 + 0.3 + 0.25 + OFFICIAL_VIDEO_BONUS + 0.05;
+
+/**
+ * Latin words only count as separate words ("live" must not match "Alive" or "Oliver");
+ * CJK words are matched as substrings, since CJK titles have no spaces.
+ */
+function hasWord(text: string, word: string): boolean {
+  if (!/^[a-z0-9 ]+$/.test(word)) return text.includes(word);
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${word}([^\\p{L}\\p{N}]|$)`, 'u').test(text);
+}
 
 /**
  * How well `name` appears in `text`, 0..1. Latin names of one or two characters ("V", "IU") only
@@ -130,14 +175,14 @@ function durationScore(expected: number | null, actual: number | null): number {
 /**
  * Rule-based score of one YouTube candidate, 0..1. Weighted: title 0.45, artist 0.3 (best of
  * every known name of the performer), duration 0.25. Minus a penalty when the video is a variant
- * (live, cover...) the user did not ask for, or a fan re-upload with subtitles or lyrics; plus a
- * bonus for official uploads and a small one for search rank.
+ * (live, cover, fancam...) the user did not ask for, a short clip, or a fan re-upload with
+ * subtitles or lyrics; plus a bonus for official uploads and a small one for search rank.
+ * Divided by the best possible raw score instead of clamped, so strong candidates never tie at 1.
  */
 export function scoreCandidate(track: TrackQuery, video: VideoCandidate): ScoreBreakdown {
   const haystack = `${video.title} ${video.channel ?? ''}`;
-  const title = Math.max(
-    ...[track.title, ...track.titleAliases].map((t) => containment(t, video.title)),
-  );
+  const titles = [track.title, ...track.titleAliases];
+  const title = Math.max(...titles.map((t) => containment(t, video.title)));
   const names = [track.artist, ...track.artistAliases].filter((n): n is string => !!n);
   const artist =
     names.length > 0
@@ -147,31 +192,47 @@ export function scoreCandidate(track: TrackQuery, video: VideoCandidate): ScoreB
       : 0.5;
   const duration = durationScore(track.durationMs, video.durationMs);
 
+  const lower = video.title.normalize('NFKC').toLowerCase();
   const wanted = normalizeText(track.version);
-  const lower = video.title.toLowerCase();
-  const variant = VARIANT_WORDS.find((w) => lower.includes(w));
+  // A word that is part of the song's own title ("Live Forever", "Stage") is not a variant
+  const ownTitle = normalizeText(titles.join(' '));
+  const variant = VARIANT_WORDS.find(
+    (w) => hasWord(lower, w) && !ownTitle.includes(normalizeText(w)),
+  );
   let versionPenalty = 0;
   if (variant && !(wanted && normalizeText(variant).includes(wanted))) versionPenalty = 0.3;
-  // Asked for a version (live, acoustic...) the video does not mention
+  // Asked for a version (live, remix...) the video does not mention: likely the wrong recording
   if (wanted && !normalizeText(haystack).includes(wanted)) {
-    versionPenalty = Math.max(versionPenalty, 0.15);
+    versionPenalty = Math.max(versionPenalty, 0.3);
+  }
+  if (video.durationMs !== null && video.durationMs < MIN_SONG_MS) {
+    versionPenalty = Math.max(versionPenalty, 0.3);
   }
 
-  const unofficial = UNOFFICIAL_WORDS.some((w) => lower.includes(w)) || SUBBED.test(lower);
+  // Two or more hashtags: a fan edit or a promo clip, not the song's own upload
+  const hashtags = (video.title.match(/#[^\s#]+/g) ?? []).length;
+  const unofficial =
+    UNOFFICIAL_WORDS.some((w) => hasWord(lower, w)) || SUBBED.test(lower) || hashtags >= 2;
   const unofficialPenalty = unofficial ? UNOFFICIAL_PENALTY : 0;
 
   const channel = (video.channel ?? '').toLowerCase();
-  const official =
+  const officialVideo = OFFICIAL_VIDEO.test(lower);
+  const officialOther =
+    OFFICIAL_OTHER.test(lower) ||
     channel.endsWith(' - topic') ||
     channel.includes('vevo') ||
-    OFFICIAL_TITLE.test(lower) ||
     names.some((n) => nameScore(n, video.channel ?? '') === 1);
-  const bonus = (official ? OFFICIAL_BONUS : 0) + 0.05 * Math.max(0, 1 - video.rank / 5);
+  const officialBonus = officialVideo
+    ? OFFICIAL_VIDEO_BONUS
+    : officialOther
+      ? OFFICIAL_OTHER_BONUS
+      : 0;
+  const bonus = officialBonus + 0.05 * Math.max(0, 1 - video.rank / 5);
 
   const raw =
     0.45 * title + 0.3 * artist + 0.25 * duration - versionPenalty - unofficialPenalty + bonus;
   return {
-    score: Math.round(Math.min(1, Math.max(0, raw)) * 1000) / 1000,
+    score: Math.round(Math.max(0, raw / MAX_RAW) * 1000) / 1000,
     title,
     artist,
     duration,

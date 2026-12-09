@@ -210,6 +210,124 @@ describe('scoreCandidate: 椎名林檎 – 丸ノ内サディスティック (ro
   });
 });
 
+// From the first eval run (2026-12-09): uploads that beat the official video
+describe('scoreCandidate: variants found by the eval set', () => {
+  const q = (over: Partial<Parameters<typeof scoreCandidate>[0]>) => ({
+    artist: null,
+    artistAliases: [],
+    title: '',
+    titleAliases: [],
+    version: null,
+    durationMs: null,
+    ...over,
+  });
+  const best = (query: ReturnType<typeof q>, videos: VideoCandidate[]) =>
+    videos
+      .map((v) => ({ id: v.videoId, ...scoreCandidate(query, v) }))
+      .sort((a, b) => b.score - a.score)[0]!.id;
+
+  it('prefers the official MV over a performance video and a dance practice (NewJeans – Ditto)', () => {
+    const ditto = q({ artist: 'NewJeans', artistAliases: ['뉴진스'], title: 'Ditto' });
+    expect(
+      best(ditto, [
+        video({
+          videoId: 'perf',
+          title: "NewJeans (뉴진스) 'Ditto' Performance Video",
+          channel: 'NewJeans',
+          rank: 0,
+        }),
+        video({
+          videoId: 'mv',
+          title: "NewJeans (뉴진스) 'Ditto' Official MV (side A)",
+          channel: 'HYBE LABELS',
+          rank: 1,
+        }),
+        video({
+          videoId: 'dance',
+          title: "NewJeans - 'Ditto' Dance Practice Mirrored [4K]",
+          channel: 'x',
+          rank: 4,
+        }),
+      ]),
+    ).toBe('mv');
+  });
+
+  it('penalises KTV, fancams, THE FIRST TAKE sessions and award-show stages', () => {
+    const cases: [ReturnType<typeof q>, VideoCandidate][] = [
+      [
+        q({ artist: 'Hebe', title: '小幸運' }),
+        video({ title: '田馥甄 Hebe - 小幸運 KTV  R L', channel: 'J vfx' }),
+      ],
+      [
+        q({ artist: 'BTS', title: 'Dynamite' }),
+        video({
+          title: '260901 - Dynamite - BTS - LA D1 - 4K 직캠 FANCAM',
+          channel: 'powdrrrpuff',
+        }),
+      ],
+      [
+        q({ artist: '宇多田ヒカル', title: 'First Love' }),
+        video({ title: '宇多田ヒカル - First Love / THE FIRST TAKE', channel: 'THE FIRST TAKE' }),
+      ],
+      [
+        q({ artist: 'IU', title: '밤편지' }),
+        video({ title: '[1080P][Melon Music Awards 2017] IU - Through The Night', channel: 'x' }),
+      ],
+    ];
+    for (const [query, v] of cases) expect(scoreCandidate(query, v).versionPenalty).toBe(0.3);
+  });
+
+  it('treats a sub-minute upload as a clip, not the song', () => {
+    const s = scoreCandidate(
+      q({ artist: 'Mrs. GREEN APPLE', title: 'ケセラセラ' }),
+      video({
+        title: '🚀 #ケセラセラ from ZENJIN MITO',
+        channel: 'Mrs. GREEN APPLE',
+        durationMs: 45_000,
+      }),
+    );
+    expect(s.versionPenalty).toBe(0.3);
+  });
+
+  it('treats a hashtag-heavy title as a clip, even on the artist channel', () => {
+    const s = scoreCandidate(
+      q({ artist: 'Mrs. GREEN APPLE', title: 'ケセラセラ' }),
+      video({
+        title:
+          '🚀 #ケセラセラ from ZENJIN MITO TO WELTRAUM🪐#MrsGREENAPPLE #ゼンジン未到とヴェルトラウム',
+        channel: 'Mrs. GREEN APPLE',
+      }),
+    );
+    expect(s.unofficialPenalty).toBeGreaterThan(0);
+  });
+
+  it('matches variant words as whole words and ignores words in the song title itself', () => {
+    const alive = q({ artist: 'Sia', title: 'Alive' });
+    expect(
+      scoreCandidate(alive, video({ title: 'Sia - Alive (Official Video)' })).versionPenalty,
+    ).toBe(0);
+    const liveForever = q({ artist: 'Oasis', title: 'Live Forever' });
+    expect(
+      scoreCandidate(liveForever, video({ title: 'Oasis - Live Forever (Official Video)' }))
+        .versionPenalty,
+    ).toBe(0);
+  });
+
+  it('ranks an official MV above the same song on a Topic channel, without a tie', () => {
+    const hello = q({ artist: 'Lionel Richie', title: 'Hello' });
+    const mv = scoreCandidate(
+      hello,
+      video({ title: 'Lionel Richie - Hello (Official Music Video)', channel: 'LionelRichieVEVO' }),
+    );
+    const topic = scoreCandidate(
+      hello,
+      video({ title: 'Hello', channel: 'Lionel Richie - Topic' }),
+    );
+    expect(mv.score).toBeGreaterThan(topic.score);
+    expect(mv.score).toBeLessThanOrEqual(1);
+  });
+});
+
 describe('decide', () => {
   it('accepts a clear winner, asks Claude in the middle, and leaves weak results for review', () => {
     expect(decide([0.9, 0.5])).toEqual({ kind: 'accept', index: 0 });

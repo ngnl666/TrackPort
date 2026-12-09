@@ -24,6 +24,8 @@ export const MUSICBRAINZ_CLIENT = Symbol.for('trackport.musicbrainz-client');
 const MIN_SCORE = 90;
 /** Tied top recordings whose lengths differ more than this are different versions */
 const LENGTH_SPREAD_MS = 10_000;
+/** Pause before the single retry of a 503 */
+const RETRY_AFTER_MS = 2_000;
 /** MusicBrainz allows about one request per second per client */
 const INTERVAL_MS = 1_100;
 
@@ -63,11 +65,20 @@ export class MusicBrainzApi implements MusicBrainzClient {
     const url = new URL('https://musicbrainz.org/ws/2/recording');
     url.search = new URLSearchParams({ query, fmt: 'json', limit: '5' }).toString();
 
-    await this.limiter.acquire('musicbrainz', INTERVAL_MS);
-    const res = await this.fetchFn(url, {
-      headers: { 'user-agent': this.userAgent, accept: 'application/json' },
-      signal: AbortSignal.timeout(10_000),
-    });
+    const request = async () => {
+      await this.limiter.acquire('musicbrainz', INTERVAL_MS);
+      return this.fetchFn(url, {
+        headers: { 'user-agent': this.userAgent, accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      });
+    };
+    let res = await request();
+    // MusicBrainz answers 503 when it is busy or the client goes too fast (about a third of
+    // the lookups in the first eval run); one retry after a pause recovers most of them
+    if (res.status === 503) {
+      await new Promise((r) => setTimeout(r, RETRY_AFTER_MS));
+      res = await request();
+    }
     if (!res.ok) throw new Error(`MusicBrainz search failed: ${res.status}`);
     const body = (await res.json()) as SearchResponse;
 

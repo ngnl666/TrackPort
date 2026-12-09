@@ -6,8 +6,10 @@ import { join } from 'node:path';
  * live:   plain fetch (production)
  * record: real requests, and every response is saved as a fixture
  * replay: answers only from fixtures and never touches the network; a missing fixture throws
+ * fill:   replay what is recorded, fetch and record only what is missing. After a prompt or
+ *         dataset change only the new requests cost quota
  */
-export type ExternalApiMode = 'live' | 'record' | 'replay';
+export type ExternalApiMode = 'live' | 'record' | 'replay' | 'fill';
 
 /** Query parameters that carry secrets; dropped from fixture keys and saved URLs */
 const SECRET_PARAMS = ['key', 'api_key', 'access_token'];
@@ -49,18 +51,23 @@ export function createRecordingFetch(mode: ExternalApiMode, dir: string): typeof
     const host = new URL(url).hostname;
     const file = join(dir, host, `${key.slice(0, 24)}.json`);
 
-    if (mode === 'replay') {
-      if (!existsSync(file)) {
-        throw new Error(`No recorded response for ${request.method} ${url} (expected ${file})`);
-      }
-      const f = JSON.parse(readFileSync(file, 'utf8')) as Fixture;
-      return new Response(f.body, {
-        status: f.status,
-        headers: f.contentType ? { 'content-type': f.contentType } : {},
+    // Fixtures saved before transient failures were excluded may hold a 5xx: treat as missing
+    const recorded = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Fixture) : null;
+    const usable = recorded && recorded.status !== 429 && recorded.status < 500 ? recorded : null;
+    if (usable && (mode === 'replay' || mode === 'fill')) {
+      return new Response(usable.body, {
+        status: usable.status,
+        headers: usable.contentType ? { 'content-type': usable.contentType } : {},
       });
+    }
+    if (mode === 'replay') {
+      throw new Error(`No recorded response for ${request.method} ${url} (expected ${file})`);
     }
 
     const res = await fetch(input, init);
+    // Busy and rate-limited answers are transient: replaying them would freeze a failure that
+    // the next record run could fix, so they pass through without becoming fixtures
+    if (res.status === 429 || res.status >= 500) return res;
     const text = await res.text();
     const fixture: Fixture = {
       method: request.method,

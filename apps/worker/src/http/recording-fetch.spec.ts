@@ -32,6 +32,31 @@ describe('createRecordingFetch', () => {
     expect(await replayed.json()).toEqual({ items: [1] });
   });
 
+  it('fill mode replays what exists and records only what is missing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fixtures-'));
+    const network = vi.fn().mockImplementation(async () => new Response('live'));
+    vi.stubGlobal('fetch', network);
+    await createRecordingFetch('record', dir)('https://example.com/a');
+    network.mockClear();
+
+    const fill = createRecordingFetch('fill', dir);
+    expect(await (await fill('https://example.com/a')).text()).toBe('live');
+    expect(network).not.toHaveBeenCalled(); // already recorded
+    await fill('https://example.com/b');
+    expect(network).toHaveBeenCalledOnce(); // new request goes out once...
+    await createRecordingFetch('replay', dir)('https://example.com/b'); // ...and is now recorded
+  });
+
+  it('does not record transient failures (5xx, 429)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fixtures-'));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('busy', { status: 503 })));
+    const res = await createRecordingFetch('record', dir)('https://musicbrainz.org/ws/2/x');
+    expect(res.status).toBe(503);
+    await expect(
+      createRecordingFetch('replay', dir)('https://musicbrainz.org/ws/2/x'),
+    ).rejects.toThrow(/No recorded response/);
+  });
+
   it('keys POST requests by body, and fails loudly on a missing fixture in replay', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fixtures-'));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('a')));

@@ -49,7 +49,8 @@ interface Case {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..', '..');
-const datasetPath = join(root, 'eval', 'dataset.jsonl');
+// EVAL_DATASET points at another file, e.g. a small dataset to try the pipeline on
+const datasetPath = process.env.EVAL_DATASET ?? join(root, 'eval', 'dataset.jsonl');
 const parseOnly = process.argv.includes('--parse-only');
 const mode = (process.env.EXTERNAL_API_MODE ?? 'live') as ExternalApiMode;
 const fetchFn = createRecordingFetch(mode, join(here, '..', 'fixtures', 'http'));
@@ -88,7 +89,7 @@ if (process.argv.includes('--validate')) {
       if (!list(raw.title)) problems.push(`${at}: "title" must be a title or a list of titles`);
       // One id, or a list when several videos are equally right (official MV and official audio)
       const ids = (
-        raw.youtubeId === undefined
+        raw.youtubeId === undefined || raw.youtubeId === null || raw.youtubeId === ''
           ? []
           : Array.isArray(raw.youtubeId)
             ? raw.youtubeId
@@ -134,12 +135,22 @@ const cases: Case[] = readFileSync(datasetPath, 'utf8')
       input: String(raw.input),
       artist: asList(raw.artist),
       title: asList(raw.title),
-      youtubeIds: raw.youtubeId === undefined ? undefined : asList(raw.youtubeId),
+      // null or missing: not labelled yet (pnpm eval:label fills these in)
+      youtubeIds:
+        raw.youtubeId === undefined || raw.youtubeId === null || raw.youtubeId === ''
+          ? undefined
+          : asList(raw.youtubeId),
     };
   });
 
 const matchesAny = (got: string | null, accepted: string[]) =>
   accepted.some((a) => normalizeText(a) === normalizeText(got));
+/** A credited duet ("Lady Gaga, Bruno Mars") is right when any of the names is */
+const artistMatches = (got: string | null, accepted: string[]) =>
+  matchesAny(got, accepted) ||
+  (got ?? '')
+    .split(/\s*(?:,|&|、|×|\/|\bx\b|\bfeat\.?|\bft\.?|\band\b)\s*/i)
+    .some((part) => part.trim() !== '' && matchesAny(part, accepted));
 
 const claude = new Anthropic({ apiKey, fetch: fetchFn });
 const claudeCalls: LlmCallRecord[] = [];
@@ -219,7 +230,7 @@ const engine = parseOnly
 const rows = [];
 for (const [i, c] of cases.entries()) {
   const t = pick(c, i);
-  const parsedOk = !!t && matchesAny(t.artist, c.artist) && matchesAny(t.title, c.title);
+  const parsedOk = !!t && artistMatches(t.artist, c.artist) && matchesAny(t.title, c.title);
   let result: MatchResult | null = null;
   if (engine && t) {
     result = await engine.match(
@@ -247,7 +258,14 @@ for (const [i, c] of cases.entries()) {
     parsedOk,
     status: result?.status ?? null,
     decidedBy: result?.decidedBy ?? null,
-    picked: picked ? { videoId: picked.videoId, title: picked.title, score: picked.score } : null,
+    picked: picked
+      ? {
+          videoId: picked.videoId,
+          title: picked.title,
+          channel: picked.channel,
+          score: picked.score,
+        }
+      : null,
     topScore: top?.score ?? null,
     topCorrect: label && top ? isRight(top.videoId) : null,
     baselineCorrect: label && result ? isRight(firstResult?.videoId) : null,
@@ -256,6 +274,7 @@ for (const [i, c] of cases.entries()) {
     candidates: result?.candidates.map((x) => ({
       videoId: x.videoId,
       title: x.title,
+      channel: x.channel,
       score: x.score,
       rank: x.rank,
     })),
@@ -278,7 +297,9 @@ for (const r of rows) {
     `✗ [${why}] ${r.input}\n    expected ${r.expected.artist} / ${r.expected.title}, got ${got}`,
   );
   if (why !== 'parse')
-    console.log(`    picked ${r.picked?.title ?? '(none)'} (${r.picked?.score ?? '-'})`);
+    console.log(
+      `    picked ${r.picked?.title ?? '(none)'} [${r.picked?.channel ?? '?'}] (${r.picked?.score ?? '-'})`,
+    );
 }
 
 // Threshold table: if the rule auto-accepted every top score >= t, how many tracks would it
@@ -333,7 +354,11 @@ if (parseOnly) {
     );
   }
 }
-console.log(`\nClaude: ${claudeCalls.length} calls, $${cost.toFixed(5)} (mode: ${mode})`);
+console.log(
+  mode === 'replay'
+    ? `\nClaude: ${claudeCalls.length} recorded calls replayed, nothing spent (they cost $${cost.toFixed(5)} when recorded)`
+    : `\nClaude: ${claudeCalls.length} calls, $${cost.toFixed(5)} (mode: ${mode})`,
+);
 
 const outDir = join(root, 'eval', 'results');
 mkdirSync(outDir, { recursive: true });

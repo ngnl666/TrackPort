@@ -42,6 +42,25 @@ describe('MusicBrainzApi', () => {
     expect(rec).toMatchObject({ mbid: 'a', durationMs: null });
   });
 
+  it('retries once when MusicBrainz is busy (503)', async () => {
+    vi.useFakeTimers();
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            recordings: [{ id: 'a', score: 100, title: '晴天', 'artist-credit': credit }],
+          }),
+        ),
+      );
+    const pending = new MusicBrainzApi('ua', limiter, fetchFn).findRecording('周杰倫', '晴天');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(pending).resolves.toMatchObject({ mbid: 'a' });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it('ignores weak hits and waits for the shared rate limiter', async () => {
     const weak = api([{ id: 'x', score: 60, title: '晴天', 'artist-credit': credit }]);
     await expect(weak.findRecording('周杰倫', '晴天')).resolves.toBeNull();

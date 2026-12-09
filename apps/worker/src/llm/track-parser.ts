@@ -47,10 +47,10 @@ const SYSTEM_PROMPT = `You extract songs from messy playlist text that users pas
 
 Record every song with the ${TOOL_NAME} tool, in the order the songs appear. For each song:
 - raw: the exact fragment of the input the song came from, copied verbatim.
-- artist: the performer as written in the input. Keep the original script and spelling; never translate or romanize (keep 周杰倫, do not change it to Jay Chou). null when the input names no artist.
-- artist_aliases: other names this performer is widely known by: stage name, English or romanized name, native-script name (for 金泰亨: V, Kim Taehyung, 뷔). At most 4. An empty list when you are not sure; never guess.
-- title: the song title as written, without the artist, track numbers, timestamps, emoji, or labels such as "Official MV", "Lyrics" or "HD".
-- title_aliases: other names the song is widely known by: its romanized title, its official English title, or its original-script title when the input gave a translation (for 丸ノ内サディスティック: Marunouchi Sadistic). At most 3. An empty list when you are not sure; never invent one.
+- artist: one name for the performer, as written in the input. Keep the original script; never translate or romanize (keep 周杰倫, do not change it to Jay Chou). When the input writes the performer in two languages ("JJ Lin 林俊傑", "Jolin 蔡依林"), use the native-script name here and put the other in artist_aliases. When the input names no artist but the title is a well-known song with one unmistakable original performer (稻香 is 周杰倫's), give that performer and lower confidence to 0.7 or less; otherwise null.
+- artist_aliases: other names this performer is widely known by: stage name, English or romanized name, native-script name (for 金泰亨: V, Kim Taehyung, 뷔). For Chinese names, always include the other script, Traditional or Simplified (薛之谦 -> 薛之謙). At most 5. An empty list when you are not sure; never guess.
+- title: the song title as written, without the artist, track numbers, timestamps, emoji, or labels such as "Official MV", "Lyrics" or "HD". Correct only an obvious typo of a well-known song (披星帶月的想你 -> 披星戴月的想你); raw keeps what was typed.
+- title_aliases: other names the song is widely known by: its romanized title, its official English title, its original-script title when the input gave a translation (for 丸ノ内サディスティック: Marunouchi Sadistic), and for Chinese titles the other script, Traditional or Simplified (演员 -> 演員). At most 4. An empty list when you are not sure; never invent one.
 - version: a recording variant such as live, acoustic, remix, cover, or instrumental; null for the original recording.
 - confidence: 0 to 1, how sure you are that artist and title are split and identified correctly.
 
@@ -105,11 +105,11 @@ const ToolInput = z.object({
       artist: z.string().nullable().transform(blankToNull),
       artist_aliases: z
         .array(z.string())
-        .transform((list) => [...new Set(list.map((a) => a.trim()).filter(Boolean))].slice(0, 4)),
+        .transform((list) => [...new Set(list.map((a) => a.trim()).filter(Boolean))].slice(0, 5)),
       title: z.string().transform((s) => s.trim()),
       title_aliases: z
         .array(z.string())
-        .transform((list) => [...new Set(list.map((a) => a.trim()).filter(Boolean))].slice(0, 3)),
+        .transform((list) => [...new Set(list.map((a) => a.trim()).filter(Boolean))].slice(0, 4)),
       version: z.string().nullable().transform(blankToNull),
       confidence: z.number().transform((n) => Math.min(1, Math.max(0, n))),
     }),

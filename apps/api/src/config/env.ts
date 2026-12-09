@@ -55,7 +55,7 @@ export const EnvSchema = z.object({
   /** Contact (email or URL) for the MusicBrainz User-Agent; unset: matching skips MusicBrainz */
   MUSICBRAINZ_CONTACT: z.string().optional(),
   /** live in production; record saves real responses, replay serves them without network */
-  EXTERNAL_API_MODE: z.enum(['live', 'record', 'replay']).default('live'),
+  EXTERNAL_API_MODE: z.enum(['live', 'record', 'replay', 'fill']).default('live'),
   /** Fixture directory for record/replay; defaults to apps/worker/fixtures/http */
   EXTERNAL_API_FIXTURES: z.string().optional(),
   /** Daily YouTube budget: search.list calls (its own cap is ~100) and total units (10,000) */
