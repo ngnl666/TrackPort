@@ -52,6 +52,27 @@ export const EnvSchema = z.object({
   /** Comma-separated Google subs; matching users become admin on login */
   ADMIN_GOOGLE_SUBS: csv,
 
+  /**
+   * Spotify app (Developer Dashboard, Personal tier). PKCE, so no client secret. Unset: Spotify
+   * export is off and everything else works
+   */
+  SPOTIFY_CLIENT_ID: z.string().optional(),
+  /**
+   * Must match the Dashboard exactly. Spotify rejects localhost: locally use
+   * http://127.0.0.1:4000/auth/spotify/callback, in production https://api.<domain>/auth/spotify/callback
+   */
+  SPOTIFY_REDIRECT_URI: z
+    .url()
+    .optional()
+    .refine((v) => !v || !new URL(v).hostname.endsWith('localhost'), {
+      message: 'Spotify does not accept localhost; use 127.0.0.1',
+    }),
+  /**
+   * Google subs that may connect Spotify, besides admins. Each must also be added to the
+   * Spotify app's User Management (at most 5 accounts besides the owner)
+   */
+  SPOTIFY_ALLOWED_SUBS: csv,
+
   /** Claude API key for parsing. Unset: jobs fail with parser_not_configured and are refunded */
   ANTHROPIC_API_KEY: z.string().optional(),
   /** YouTube Data API key (Google Cloud Console → APIs & Services → Credentials → API key) */

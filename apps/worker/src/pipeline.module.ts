@@ -12,6 +12,7 @@ import { JobEventsService } from './job-events.service.js';
 import { MAPPING_STORE, PgMappingStore, type MappingStore } from './matching/mapping-store.js';
 import { YOUTUBE_QUOTA, YouTubeQuotaBudget } from './matching/quota-budget.js';
 import { GOOGLE_TOKENS, GoogleTokenStore } from './oauth/google-tokens.js';
+import { SPOTIFY_TOKENS, SpotifyTokenStore } from './oauth/spotify-tokens.js';
 import { TokenCipher } from './oauth/token-cipher.js';
 import { TrackReviewService } from './review/track-review.service.js';
 
@@ -32,6 +33,7 @@ export class PipelineModule {
       YOUTUBE_QUOTA,
       MAPPING_STORE,
       GOOGLE_TOKENS,
+      SPOTIFY_TOKENS,
       BudgetService,
       JobEventsService,
       ConversionQueue,
@@ -81,6 +83,19 @@ export class PipelineModule {
                   clientId: config.googleClientId,
                   clientSecret: config.googleClientSecret,
                 })
+              : null,
+        },
+        {
+          // Null unless both the encryption key and a Spotify app (client id) are set
+          provide: SPOTIFY_TOKENS,
+          inject: [DB],
+          useFactory: (db: Database) =>
+            config.tokenEncryptionKey && config.spotifyClientId
+              ? new SpotifyTokenStore(
+                  db,
+                  new TokenCipher(config.tokenEncryptionKey),
+                  config.spotifyClientId,
+                )
               : null,
         },
         {

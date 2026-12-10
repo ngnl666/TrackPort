@@ -4,7 +4,13 @@ import { and, type Database, eq, usageCounters } from '@trackport/db';
 import { CurrentSession, SessionGuard } from '../auth/session.guard.js';
 import type { Session } from '../auth/session.service.js';
 import { UsersService } from '../auth/users.service.js';
-import { GOOGLE_TOKENS, type GoogleTokenStore } from '@trackport/worker';
+import {
+  GOOGLE_TOKENS,
+  SPOTIFY_TOKENS,
+  type GoogleTokenStore,
+  type SpotifyTokenStore,
+} from '@trackport/worker';
+import { SpotifyOAuthService } from '../auth/spotify-oauth.service.js';
 import { DB } from '../infra/tokens.js';
 
 @Controller('me')
@@ -14,6 +20,8 @@ export class MeController {
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(DB) private readonly db: Database,
     @Inject(GOOGLE_TOKENS) private readonly tokens: GoogleTokenStore | null,
+    @Inject(SPOTIFY_TOKENS) private readonly spotifyTokens: SpotifyTokenStore | null,
+    @Inject(SpotifyOAuthService) private readonly spotifyAuth: SpotifyOAuthService,
   ) {}
 
   private async user(session: Session) {
@@ -32,6 +40,11 @@ export class MeController {
       avatarUrl: u.avatarUrl,
       role: u.role,
       youtubeConnected: (await this.tokens?.hasYouTube(u.id)) ?? false,
+      spotify: {
+        available:
+          !!this.spotifyTokens && this.spotifyAuth.configured && this.spotifyAuth.allows(u),
+        connected: (await this.spotifyTokens?.connected(u.id)) ?? false,
+      },
     };
   }
 

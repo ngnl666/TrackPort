@@ -20,15 +20,18 @@ export class JobFailure extends UnrecoverableError {
 }
 
 /**
- * An external daily quota is used up. Not a failure: the processor moves the BullMQ job to the
- * delayed set until the quota resets, and the job continues where it stopped.
+ * An external quota or rate limit stops the work for now. Not a failure: the processor moves
+ * the BullMQ job to the delayed set and it continues where it stopped. YouTube's daily quota
+ * resets at Pacific midnight; Spotify's 429 says when in Retry-After (`until`).
  */
 export class QuotaExhausted extends Error {
   constructor(
-    readonly service: 'youtube',
+    readonly service: 'youtube' | 'spotify',
     readonly upstream?: unknown,
+    /** Epoch ms to resume at; unset means the next YouTube quota reset */
+    readonly until?: number,
   ) {
-    super(`${service} daily quota exhausted`);
+    super(`${service} quota exhausted`);
     this.name = 'QuotaExhausted';
   }
 }
@@ -72,6 +75,24 @@ export const failures = {
       false,
       cause,
     ),
+  spotifyReauthorize: (cause?: unknown) =>
+    new JobFailure(
+      'spotify_reauthorize',
+      'Spotify 授權已失效，請重新連結 Spotify 帳號',
+      false,
+      cause,
+    ),
+  /** 403: the account is not in the app's User Management, or a scope is missing */
+  spotifyForbidden: (cause: unknown) =>
+    new JobFailure(
+      'spotify_forbidden',
+      'Spotify 拒絕了這個帳號：它必須在 TrackPort 的 Spotify 授權名單上',
+      false,
+      cause,
+    ),
+  /** 429 with reason QUOTA_EXCEEDED: Spotify says stop, not retry */
+  spotifyQuota: (cause: unknown) =>
+    new JobFailure('spotify_quota', 'Spotify 的開發者額度暫時用完了，請稍後再匯出', false, cause),
   exportUnavailable: (cause: unknown) =>
     new JobFailure('export_unavailable', 'YouTube 匯出目前無法使用，請稍後再試', false, cause),
 };

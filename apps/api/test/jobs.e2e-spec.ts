@@ -60,10 +60,20 @@ const env = loadEnv({
   CLAUDE_DAILY_BUDGET_USD: '1',
 });
 
-/** Claude stand-in: one track per line, "artist - title"; "BOOM" fails like an outage would */
+/**
+ * Claude stand-in: one track per line, "artist - title". "BOOM" fails like a configuration
+ * problem would (no retry); "FLAKY" like an overloaded API (retried), "FLAKY-ONCE" only on the
+ * first attempt. `parseCalls` counts the calls per text
+ */
+const parseCalls = new Map<string, number>();
 const fakeParser: TrackParser = {
   async parseText(text) {
+    const call = (parseCalls.get(text) ?? 0) + 1;
+    parseCalls.set(text, call);
     if (text.includes('BOOM')) throw new JobFailure('test_outage', '測試用的系統錯誤', true);
+    if (text.includes('FLAKY-ONCE') ? call === 1 : text.includes('FLAKY')) {
+      throw new Error('529 overloaded_error');
+    }
     const tracks: ParsedTrack[] = text.split('\n').map((raw) => {
       // Playlist lines end in "[channel: ...]"; raw keeps it, like the real parser
       const [artist, title] = raw.replace(/ \[channel: [^\]]*\]$/, '').split(' - ');
@@ -94,6 +104,9 @@ const fakeParser: TrackParser = {
  * Every song in this file carries RUN, so the shared mapping table never mixes test data with
  * real songs, and afterAll can remove exactly what this run created.
  */
+/** The test users' monthly job quota */
+const QUOTA = 20;
+
 const RUN = `e2e${crypto.randomUUID().slice(0, 8)}`;
 
 /**
@@ -222,7 +235,10 @@ describe('Jobs (e2e)', () => {
     handle = createDb(env.DATABASE_URL, { max: 1 });
     const created = await handle.db
       .insert(users)
-      .values(subs.map((googleSub, i) => ({ googleSub, email: `jobs${i}@example.com` })))
+      // More than the default 10 jobs a month: this file creates many
+      .values(
+        subs.map((googleSub, i) => ({ googleSub, email: `jobs${i}@example.com`, jobQuota: QUOTA })),
+      )
       .returning();
     userId = created[0]!.id;
 
@@ -503,6 +519,45 @@ describe('Jobs (e2e)', () => {
       .expect(413);
   });
 
+  /** Like waitForEnd, but runs this job's BullMQ retries at once instead of after the backoff */
+  async function waitWithRetries(jobId: string): Promise<JobResponse> {
+    const queue = new Queue(CONVERSION_QUEUE, { connection: redis, prefix: 'e2e' });
+    try {
+      for (let i = 0; i < 150; i++) {
+        const bull = await queue.getJob(jobId);
+        if (bull && (await bull.isDelayed())) await bull.promote();
+        const job = JobResponse.parse(
+          (await http().get(`/jobs/${jobId}`).set('Cookie', cookie).expect(200)).body,
+        );
+        if (['done', 'failed', 'reviewing'].includes(job.status)) return job;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error(`job ${jobId} did not finish`);
+    } finally {
+      await queue.close();
+    }
+  }
+
+  it('retries a Claude outage 3 times, then fails the job and refunds the quota', async () => {
+    const before = await used();
+    const text = `FLAKY - overloaded ${RUN}`;
+    const res = await post(text).expect(202);
+    const job = await waitWithRetries(res.body.jobId);
+    expect(job).toMatchObject({ status: 'failed', error: '處理時發生錯誤，已重試多次仍失敗' });
+    expect(parseCalls.get(text)).toBe(3);
+    expect(await used()).toBe(before);
+  });
+
+  it('finishes normally when the retry succeeds, and keeps the charge', async () => {
+    const before = await used();
+    const text = `FLAKY-ONCE - comes back ${RUN}`;
+    const res = await post(text).expect(202);
+    const job = await waitWithRetries(res.body.jobId);
+    expect(job.status).toBe('done');
+    expect(parseCalls.get(text)).toBe(2);
+    expect(await used()).toBe(before + 1);
+  });
+
   it('marks a job failed and refunds the quota when the failure is on our side', async () => {
     const before = await used();
     const res = await post('BOOM - outage').expect(202);
@@ -525,13 +580,13 @@ describe('Jobs (e2e)', () => {
     const { period, resetsAt } = quotaPeriod();
     await handle.db
       .insert(usageCounters)
-      .values({ userId, period, jobsUsed: 10 })
+      .values({ userId, period, jobsUsed: QUOTA })
       .onConflictDoUpdate({
         target: [usageCounters.userId, usageCounters.period],
-        set: { jobsUsed: 10 },
+        set: { jobsUsed: QUOTA },
       });
     const res = await post('a - b').expect(429);
     expect(res.body).toMatchObject({ code: 'quota_exhausted', resetsAt });
-    expect(await used()).toBe(10);
+    expect(await used()).toBe(QUOTA);
   });
 });

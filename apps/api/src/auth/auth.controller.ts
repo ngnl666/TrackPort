@@ -9,7 +9,12 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { GOOGLE_TOKENS, type GoogleTokenStore } from '@trackport/worker';
+import {
+  GOOGLE_TOKENS,
+  SPOTIFY_TOKENS,
+  type GoogleTokenStore,
+  type SpotifyTokenStore,
+} from '@trackport/worker';
 import type { Request, Response } from 'express';
 import { Logger } from 'nestjs-pino';
 import * as oauth from 'oauth4webapi';
@@ -24,6 +29,7 @@ import {
   type OAuthTx,
   type Session,
 } from './session.service.js';
+import { SpotifyOAuthService, type SpotifyOutcome } from './spotify-oauth.service.js';
 import { UsersService } from './users.service.js';
 
 /** Outcome of connecting YouTube, shown by the web page the user returns to (?youtube=) */
@@ -36,6 +42,8 @@ export class AuthController {
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(GOOGLE_TOKENS) private readonly tokens: GoogleTokenStore | null,
+    @Inject(SpotifyOAuthService) private readonly spotifyAuth: SpotifyOAuthService,
+    @Inject(SPOTIFY_TOKENS) private readonly spotifyTokens: SpotifyTokenStore | null,
     @Inject(ENV) private readonly env: Env,
     @Inject(Logger) private readonly logger: Logger,
   ) {}
@@ -57,14 +65,8 @@ export class AuthController {
     @Res() res: Response,
   ): Promise<void> {
     const back = safeReturnPath(returnTo);
-    const token: unknown = req.cookies?.[SESSION_COOKIE];
-    const session = typeof token === 'string' ? await this.sessions.verifySession(token) : null;
-    const user = session ? await this.users.findById(session.userId) : undefined;
-    if (!user) {
-      const home = new URL('/', this.env.WEB_PUBLIC_URL);
-      home.searchParams.set('login', 'required');
-      return res.redirect(302, home.toString());
-    }
+    const user = await this.sessionUser(req);
+    if (!user) return res.redirect(302, this.loginRequired());
     if (!this.tokens) return res.redirect(302, this.webUrl(back, 'unavailable'));
     const { url, tx } = await this.google.beginYouTubeGrant(user, back);
     await this.redirectWithTx(res, url, tx);
@@ -104,6 +106,81 @@ export class AuthController {
       back.searchParams.set('login', 'failed');
     }
     res.redirect(302, back.toString());
+  }
+
+  /**
+   * Step 1 of connecting Spotify (see SpotifyOAuthService). A browser navigation like the
+   * YouTube grant: every outcome is a redirect back to the web app (?spotify=)
+   */
+  @Get('spotify')
+  async startSpotify(
+    @Req() req: Request,
+    @Query('returnTo') returnTo: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
+    const back = safeReturnPath(returnTo);
+    const user = await this.sessionUser(req);
+    if (!user) return res.redirect(302, this.loginRequired());
+    if (!this.spotifyAuth.configured || !this.spotifyTokens) {
+      return res.redirect(302, this.webUrl(back, 'unavailable', 'spotify'));
+    }
+    if (!this.spotifyAuth.allows(user)) {
+      return res.redirect(302, this.webUrl(back, 'not_allowed', 'spotify'));
+    }
+    res.redirect(302, await this.spotifyAuth.begin(user.id, back));
+  }
+
+  /** Step 2: Spotify redirects here (SPOTIFY_REDIRECT_URI, maybe 127.0.0.1); no cookies needed */
+  @Get('spotify/callback')
+  async spotifyCallback(
+    @Query() query: Record<string, unknown>,
+    @Res() res: Response,
+  ): Promise<void> {
+    const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+    try {
+      const result = await this.spotifyAuth.callback({
+        code: str(query.code),
+        state: str(query.state),
+        error: str(query.error),
+      });
+      if ('nonce' in result) {
+        const finish = new URL('/auth/spotify/finish', this.env.API_PUBLIC_URL);
+        finish.searchParams.set('nonce', result.nonce);
+        return res.redirect(302, finish.toString());
+      }
+      res.redirect(302, this.webUrl(result.returnTo, result.outcome, 'spotify'));
+    } catch (err) {
+      this.logger.warn({ err }, 'spotify authorization failed');
+      res.redirect(302, this.webUrl('/', 'failed', 'spotify'));
+    }
+  }
+
+  /** Step 3, on the API's own host: only the session that started the flow gets the tokens */
+  @Get('spotify/finish')
+  async spotifyFinish(
+    @Req() req: Request,
+    @Query('nonce') nonce: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (typeof nonce !== 'string' || !this.spotifyTokens) {
+      return res.redirect(302, this.webUrl('/', 'failed', 'spotify'));
+    }
+    const user = await this.sessionUser(req);
+    const result = await this.spotifyAuth.claim(nonce, user?.id ?? null);
+    if (result.outcome === 'connected') {
+      const { pending } = result;
+      await this.spotifyTokens.save(pending.userId, pending.spotifyUserId, pending.grant);
+      return res.redirect(302, this.webUrl(pending.returnTo, 'connected', 'spotify'));
+    }
+    res.redirect(302, this.webUrl(result.returnTo, result.outcome, 'spotify'));
+  }
+
+  /** Forgets the Spotify tokens (Spotify has no revoke endpoint for apps) */
+  @Post('spotify/disconnect')
+  @HttpCode(204)
+  @UseGuards(SessionGuard)
+  async disconnectSpotify(@CurrentSession() session: Session): Promise<void> {
+    await this.spotifyTokens?.disconnect(session.userId);
   }
 
   /** Revokes the YouTube grant at Google and deletes the stored tokens */
@@ -152,9 +229,27 @@ export class AuthController {
     res.redirect(302, url);
   }
 
-  private webUrl(path: string, youtube: YouTubeOutcome): string {
+  /** The web page to return to, with the outcome as ?youtube= or ?spotify= */
+  private webUrl(
+    path: string,
+    outcome: YouTubeOutcome | SpotifyOutcome,
+    param: 'youtube' | 'spotify' = 'youtube',
+  ): string {
     const url = new URL(path, this.env.WEB_PUBLIC_URL);
-    url.searchParams.set('youtube', youtube);
+    url.searchParams.set(param, outcome);
     return url.toString();
+  }
+
+  private loginRequired(): string {
+    const home = new URL('/', this.env.WEB_PUBLIC_URL);
+    home.searchParams.set('login', 'required');
+    return home.toString();
+  }
+
+  /** The signed-in user of this browser, or undefined */
+  private async sessionUser(req: Request) {
+    const token: unknown = req.cookies?.[SESSION_COOKIE];
+    const session = typeof token === 'string' ? await this.sessions.verifySession(token) : null;
+    return session ? this.users.findById(session.userId) : undefined;
   }
 }

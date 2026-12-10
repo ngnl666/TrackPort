@@ -51,6 +51,7 @@ export class AppModule {
           googleClientId: env.GOOGLE_CLIENT_ID,
           googleClientSecret: env.GOOGLE_CLIENT_SECRET,
           tokenEncryptionKey: env.TOKEN_ENCRYPTION_KEY,
+          spotifyClientId: env.SPOTIFY_CLIENT_ID,
           semanticCache: env.SEMANTIC_CACHE === 'on',
           modelCacheDir: env.MODEL_CACHE_DIR,
         }),

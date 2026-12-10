@@ -12,6 +12,14 @@ export const MeResponse = z.object({
   role: UserRole,
   /** The user granted the YouTube scope (incremental authorization), so export can run */
   youtubeConnected: z.boolean(),
+  spotify: z.object({
+    /**
+     * Spotify export is configured and this account may use it. A Personal-tier Spotify app
+     * serves its owner and at most 5 more accounts, so it is an allowlist (admins included)
+     */
+    available: z.boolean(),
+    connected: z.boolean(),
+  }),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

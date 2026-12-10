@@ -109,14 +109,9 @@ export const conversionJobs = pgTable(
     sourcePayload: jsonb('source_payload').notNull(),
     targetPlatform: platform('target_platform').notNull(),
     status: jobStatus('status').notNull().default('queued'),
-    targetPlaylistId: text('target_playlist_id'),
     idempotencyKey: text('idempotency_key').notNull(),
     quotaRefunded: boolean('quota_refunded').notNull().default(false),
     error: text('error'),
-    /** When the last export to the target platform finished */
-    exportedAt: timestamp('exported_at', { withTimezone: true }),
-    /** Why the last export failed; cleared when the next one starts */
-    exportError: text('export_error'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -124,6 +119,29 @@ export const conversionJobs = pgTable(
     unique('conversion_jobs_user_idempotency_uq').on(t.userId, t.idempotencyKey),
     index('conversion_jobs_user_created_idx').on(t.userId, t.createdAt),
   ],
+);
+
+/**
+ * A job's playlist on one platform. One job can be exported to YouTube and to Spotify; each
+ * export adds only what its playlist does not have yet, so retries and re-exports never
+ * duplicate songs.
+ */
+export const playlistExports = pgTable(
+  'playlist_exports',
+  {
+    jobId: uuid('job_id')
+      .notNull()
+      .references(() => conversionJobs.id, { onDelete: 'cascade' }),
+    platform: platform('platform').notNull(),
+    /** Saved as soon as the playlist exists, before anything is added */
+    playlistId: text('playlist_id'),
+    /** When the last export finished */
+    exportedAt: timestamp('exported_at', { withTimezone: true }),
+    /** Why the last export failed; cleared when the next one starts */
+    error: text('error'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.platform] })],
 );
 
 /** Each track within a job */

@@ -370,17 +370,20 @@ describe('Review and YouTube export (e2e)', () => {
     expect(ExportResponse.parse(res.body).status).toBe('exporting');
 
     const job = await settle(exportJobId);
-    expect(job).toMatchObject({ status: 'done', exportError: null });
+    expect(job).toMatchObject({ status: 'done', exports: { youtube: { error: null } } });
     const mine = [...youtubeAccount.playlists.values()].filter((p) => p.owner === ids[0]);
     expect(mine).toHaveLength(1);
     // Four lines, one repeated: three distinct videos, each exactly once, in playlist order
     const videos = job.tracks.map((t) => t.youtube!.videoId);
     expect(mine[0]!.videos).toEqual([...new Set(videos)]);
-    expect(job.playlistUrl).toMatch(/^https:\/\/www\.youtube\.com\/playlist\?list=PL/);
-    expect(job.exportedAt).not.toBeNull();
+    expect(job.exports.youtube!.playlistUrl).toMatch(
+      /^https:\/\/www\.youtube\.com\/playlist\?list=PL/,
+    );
+    expect(job.exports.youtube!.exportedAt).not.toBeNull();
+    expect(job.exports.spotify).toBeNull();
 
     const last = (await events(exportJobId)).filter((e) => e.type === 'export').at(-1);
-    expect(last).toMatchObject({ state: 'done', added: 3, total: 3 });
+    expect(last).toMatchObject({ target: 'youtube', state: 'done', added: 3, total: 3 });
   });
 
   it('exports again into the same playlist, adding only what is missing', async () => {
@@ -409,7 +412,7 @@ describe('Review and YouTube export (e2e)', () => {
     await startExport(exportJobId).expect(202);
     const job = await settle(exportJobId);
     expect(job.status).toBe('done');
-    expect(job.exportError).toMatch(/重新連結/);
+    expect(job.exports.youtube!.error).toMatch(/重新連結/);
     const last = (await events(exportJobId)).filter((e) => e.type === 'export').at(-1);
     expect(last).toMatchObject({ state: 'failed', reauthorize: true });
     youtubeAccount.revoked = false;

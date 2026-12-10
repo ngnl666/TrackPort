@@ -100,3 +100,20 @@ export {
   type ScreenshotImage,
   type ScreenshotParser,
 } from './llm/screenshot-parser.js';
+export {
+  SPOTIFY_CLIENTS,
+  SpotifyApi,
+  SpotifyPause,
+  spotifyPlaylistUrl,
+  type SpotifyCatalog,
+  type SpotifyClient,
+  type SpotifyClientFactory,
+  type SpotifyTrack,
+} from './adapters/spotify.adapter.js';
+export { SpotifyResolver } from './export/spotify-resolver.js';
+export {
+  SPOTIFY_SCOPES,
+  SPOTIFY_TOKENS,
+  SpotifyTokenStore,
+  type SpotifyGrant,
+} from './oauth/spotify-tokens.js';

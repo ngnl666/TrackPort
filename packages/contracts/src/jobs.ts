@@ -118,6 +118,20 @@ export const JobTrack = z.object({
 });
 export type JobTrack = z.infer<typeof JobTrack>;
 
+/** Platforms a job's matched songs can be exported to as a playlist */
+export const ExportTarget = z.enum(['youtube', 'spotify']);
+export type ExportTarget = z.infer<typeof ExportTarget>;
+
+/** One platform's playlist for a job */
+export const PlaylistExport = z.object({
+  /** Set once the first export created the playlist */
+  playlistUrl: z.url().nullable(),
+  exportedAt: z.iso.datetime({ offset: true }).nullable(),
+  /** Why the last export failed; null after a successful one */
+  error: z.string().nullable(),
+});
+export type PlaylistExport = z.infer<typeof PlaylistExport>;
+
 /** GET /jobs/:id */
 export const JobResponse = z.object({
   id: z.uuid(),
@@ -132,11 +146,11 @@ export const JobResponse = z.object({
    * `?after=` this id, so it gets only what happened after the snapshot (nothing twice, no gap)
    */
   eventsCursor: z.string().nullable(),
-  /** The exported playlist; set once the first export created it */
-  playlistUrl: z.url().nullable(),
-  exportedAt: z.iso.datetime({ offset: true }).nullable(),
-  /** Why the last export failed; null after a successful one */
-  exportError: z.string().nullable(),
+  /** Each platform's playlist; null until the first export to that platform */
+  exports: z.object({
+    youtube: PlaylistExport.nullable(),
+    spotify: PlaylistExport.nullable(),
+  }),
 });
 export type JobResponse = z.infer<typeof JobResponse>;
 
@@ -186,7 +200,7 @@ export type PlaylistPrivacy = z.infer<typeof PlaylistPrivacy>;
 
 /** POST /jobs/:id/export. Exporting again adds only what the playlist does not have yet */
 export const ExportRequest = z.object({
-  target: z.literal('youtube'),
+  target: ExportTarget,
   title: z.string().trim().min(1, '請輸入播放清單名稱').max(150, '名稱最多 150 字'),
   privacy: PlaylistPrivacy.default('private'),
 });
@@ -213,21 +227,26 @@ export const JobEvent = z.discriminatedUnion('type', [
   /** The job is paused until an external quota resets, then continues on its own */
   z.object({
     type: z.literal('waiting'),
-    reason: z.literal('youtube_quota'),
+    /** youtube_quota: the daily quota (Pacific midnight); spotify_rate_limit: Spotify's 429 */
+    reason: z.enum(['youtube_quota', 'spotify_rate_limit']),
     until: z.iso.datetime({ offset: true }),
   }),
   /** Export progress; a `status` done follows the final one (state done or failed) */
   z.object({
     type: z.literal('export'),
+    target: ExportTarget,
     state: z.enum(['running', 'done', 'failed']),
-    /** Videos in the playlist that came from this job, out of `total` to export */
+    /** Songs in the playlist that came from this job, out of `total` to export */
     added: z.number().int().nonnegative(),
     total: z.number().int().nonnegative(),
-    /** Videos YouTube refused (deleted or private); left out of the playlist */
+    /**
+     * Songs left out: a video YouTube refused (deleted or private), or a song not found on
+     * Spotify
+     */
     unavailable: z.number().int().nonnegative(),
     playlistUrl: z.url().nullable(),
     error: z.string().nullable(),
-    /** The YouTube authorization is gone or lacks the scope: connect the account again */
+    /** The platform's authorization is gone or lacks the scope: connect the account again */
     reauthorize: z.boolean(),
   }),
 ]);

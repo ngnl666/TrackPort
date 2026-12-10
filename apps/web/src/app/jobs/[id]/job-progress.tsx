@@ -4,8 +4,10 @@ import {
   isTerminalStatus,
   JobEvent,
   parseVideoId,
+  type ExportTarget,
   type JobResponse,
   type JobStatus,
+  type PlaylistPrivacy,
   type JobTrack,
   type ReviewCandidate,
   type ReviewTrackRequest,
@@ -30,8 +32,8 @@ interface State {
   /** Candidates per track, loaded once the pipeline settles */
   candidates: Candidates | null;
   connection: 'live' | 'reconnecting' | 'closed';
-  /** Set while the job waits for the YouTube quota to reset */
-  waitingUntil: string | null;
+  /** Set while the job waits for the YouTube quota to reset or for Spotify's rate limit */
+  waiting: Extract<JobEvent, { type: 'waiting' }> | null;
   /** Open the SSE stream after this event id; null = no stream needed */
   streamAfter: string | null;
   exportProgress: ExportProgress | null;
@@ -42,7 +44,7 @@ type Action =
   | { kind: 'connection'; value: State['connection'] }
   | { kind: 'candidates'; value: Candidates }
   | { kind: 'reviewed'; track: JobTrack; candidates: ReviewCandidate[]; jobStatus: JobStatus }
-  | { kind: 'exportStarted'; cursor: string };
+  | { kind: 'exportStarted'; cursor: string; target: ExportTarget };
 
 function upsertTrack(tracks: JobTrack[], track: JobTrack): JobTrack[] {
   const rest = tracks.filter((t) => t.id !== track.id);
@@ -62,13 +64,35 @@ function reducer(state: State, action: Action): State {
         job: { ...job, status: action.jobStatus, tracks: upsertTrack(job.tracks, action.track) },
         candidates: { ...state.candidates, [action.track.id]: action.candidates },
       };
-    case 'exportStarted':
+    case 'exportStarted': {
+      const saved = job.exports[action.target];
       return {
         ...state,
-        job: { ...job, status: 'exporting', exportError: null },
+        job: {
+          ...job,
+          status: 'exporting',
+          exports: {
+            ...job.exports,
+            [action.target]: saved
+              ? { ...saved, error: null }
+              : { playlistUrl: null, exportedAt: null, error: null },
+          },
+        },
         streamAfter: action.cursor,
-        exportProgress: null,
+        // The panel knows which platform is running before the first progress event
+        exportProgress: {
+          type: 'export',
+          target: action.target,
+          state: 'running',
+          added: 0,
+          total: 0,
+          unavailable: 0,
+          playlistUrl: saved?.playlistUrl ?? null,
+          error: null,
+          reauthorize: false,
+        },
       };
+    }
     case 'event':
       break;
   }
@@ -78,32 +102,37 @@ function reducer(state: State, action: Action): State {
       const settled = isTerminalStatus(event.status);
       return {
         ...state,
-        waitingUntil: null,
+        waiting: null,
         streamAfter: settled ? null : state.streamAfter,
         connection: settled ? 'closed' : state.connection,
         job: { ...job, status: event.status, error: event.error },
       };
     }
     case 'waiting':
-      return { ...state, waitingUntil: event.until };
+      return { ...state, waiting: event };
     case 'tracks':
       return { ...state, job: { ...job, tracks: event.tracks.reduce(upsertTrack, job.tracks) } };
     case 'track':
       return { ...state, job: { ...job, tracks: upsertTrack(job.tracks, event.track) } };
-    case 'export':
+    case 'export': {
+      const saved = job.exports[event.target];
       return {
         ...state,
         exportProgress: event,
         job: {
           ...job,
-          playlistUrl: event.playlistUrl ?? job.playlistUrl,
-          ...(event.state === 'done' && {
-            exportedAt: new Date().toISOString(),
-            exportError: null,
-          }),
-          ...(event.state === 'failed' && { exportError: event.error }),
+          exports: {
+            ...job.exports,
+            [event.target]: {
+              playlistUrl: event.playlistUrl ?? saved?.playlistUrl ?? null,
+              exportedAt:
+                event.state === 'done' ? new Date().toISOString() : (saved?.exportedAt ?? null),
+              error: event.state === 'failed' ? event.error : null,
+            },
+          },
         },
       };
+    }
   }
 }
 
@@ -139,24 +168,25 @@ function optimisticTrack(
 export function JobProgress({
   initial,
   initialCandidates,
-  youtubeConnected,
-  youtubeOutcome,
+  connections,
+  outcomes,
 }: {
   initial: JobResponse;
   initialCandidates: Candidates | null;
-  youtubeConnected: boolean;
-  youtubeOutcome: string | null;
+  connections: { youtube: boolean; spotify: { available: boolean; connected: boolean } };
+  /** ?youtube= / ?spotify= after coming back from authorizing */
+  outcomes: Record<ExportTarget, string | null>;
 }) {
   const [state, dispatch] = useReducer(reducer, {
     job: initial,
     candidates: initialCandidates,
     connection: isTerminalStatus(initial.status) ? 'closed' : 'reconnecting',
-    waitingUntil: null,
+    waiting: null,
     // Only what happened after the server snapshot; '0' when the job had no events yet
     streamAfter: isTerminalStatus(initial.status) ? null : (initial.eventsCursor ?? '0'),
     exportProgress: null,
   });
-  const { job, candidates, connection, waitingUntil, streamAfter, exportProgress } = state;
+  const { job, candidates, connection, waiting, streamAfter, exportProgress } = state;
   const [tracks, applyOptimistic] = useOptimistic(job.tracks, upsertTrack);
   const [reviewError, setReviewError] = useState<{ trackId: string; message: string } | null>(null);
   const finished = isTerminalStatus(job.status);
@@ -222,9 +252,9 @@ export function JobProgress({
     });
   }
 
-  async function exportToYouTube(title: string, privacy: 'private' | 'unlisted' | 'public') {
-    const res = await startExport(job.id, { target: 'youtube', title, privacy });
-    if (res.ok) dispatch({ kind: 'exportStarted', cursor: res.data.eventsCursor });
+  async function exportPlaylist(target: ExportTarget, title: string, privacy: PlaylistPrivacy) {
+    const res = await startExport(job.id, { target, title, privacy });
+    if (res.ok) dispatch({ kind: 'exportStarted', cursor: res.data.eventsCursor, target });
     return res.ok ? null : { message: res.error, code: res.code };
   }
 
@@ -282,10 +312,12 @@ export function JobProgress({
         </p>
       )}
 
-      {waitingUntil && !finished && (
+      {waiting && !finished && (
         <p role="status" className="rounded-md border border-border bg-card px-3 py-2 text-sm">
-          今日 YouTube 配額已用完，已完成的部分都保留著，將在
-          {new Date(waitingUntil).toLocaleString('zh-TW', {
+          {waiting.reason === 'spotify_rate_limit'
+            ? 'Spotify 要求暫停一下（請求太頻繁），已完成的部分都保留著，將在'
+            : '今日 YouTube 配額已用完，已完成的部分都保留著，將在'}
+          {new Date(waiting.until).toLocaleString('zh-TW', {
             timeZone: 'Asia/Taipei',
             month: 'long',
             day: 'numeric',
@@ -336,10 +368,10 @@ export function JobProgress({
           matched={matched}
           videos={firstWithVideo.size}
           repeats={repeats}
-          youtubeConnected={youtubeConnected}
-          youtubeOutcome={youtubeOutcome}
+          connections={connections}
+          outcomes={outcomes}
           progress={exportProgress}
-          onExport={exportToYouTube}
+          onExport={exportPlaylist}
         />
       )}
 

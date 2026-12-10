@@ -64,5 +64,9 @@ export async function fetchReviewTracks(
 export const youtubeConnectUrl = (jobId: string) =>
   `${API_URL}/auth/google/youtube?returnTo=${encodeURIComponent(`/jobs/${jobId}`)}`;
 
+/** Starts connecting Spotify (a browser navigation; the API redirects back with ?spotify=) */
+export const spotifyConnectUrl = (jobId: string) =>
+  `${API_URL}/auth/spotify?returnTo=${encodeURIComponent(`/jobs/${jobId}`)}`;
+
 /** The browser downloads the CSV straight from the API; the session cookie goes along */
 export const csvUrl = (jobId: string) => `${API_URL}/jobs/${jobId}/export/csv`;

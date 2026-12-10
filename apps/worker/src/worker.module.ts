@@ -10,6 +10,12 @@ import {
 import { DelayedError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { MUSICBRAINZ_CLIENT, MusicBrainzApi } from './adapters/musicbrainz.adapter.js';
+import {
+  SPOTIFY_CLIENTS,
+  SpotifyApi,
+  SpotifyPause,
+  type SpotifyClientFactory,
+} from './adapters/spotify.adapter.js';
 import type { MusicBrainzClient } from './adapters/musicbrainz.adapter.js';
 import { YOUTUBE_CLIENT, type YouTubeClient } from './adapters/youtube.adapter.js';
 import {
@@ -34,14 +40,15 @@ import { nextQuotaReset, YOUTUBE_QUOTA } from './matching/quota-budget.js';
 import { RedisRateLimiter } from './matching/rate-limiter.js';
 import { RedisJudgeCache } from './matching/semantic-cache.service.js';
 import { GOOGLE_TOKENS, type GoogleTokenStore } from './oauth/google-tokens.js';
+import { SPOTIFY_TOKENS, type SpotifyTokenStore } from './oauth/spotify-tokens.js';
 
 const ANTHROPIC = Symbol('trackport.anthropic');
 
 interface QueueHandlers<T> {
   process(data: T): Promise<void>;
   /** Called once BullMQ gives up (attempts used up, or a JobFailure) */
-  fail(jobId: string, err: Error): Promise<void>;
-  waitForQuota(jobId: string, until: number): Promise<void>;
+  fail(jobId: string, err: Error, data: T): Promise<void>;
+  waitForQuota(jobId: string, until: number, service: QuotaExhausted['service']): Promise<void>;
 }
 
 /**
@@ -61,8 +68,8 @@ function runQueue<T extends { jobId: string }>(
         await handlers.process(job.data);
       } catch (err) {
         if (!(err instanceof QuotaExhausted)) throw err;
-        const until = nextQuotaReset();
-        await handlers.waitForQuota(job.data.jobId, until);
+        const until = err.until ?? nextQuotaReset();
+        await handlers.waitForQuota(job.data.jobId, until, err.service);
         await job.moveToDelayed(until, token);
         throw new DelayedError();
       }
@@ -81,7 +88,7 @@ function runQueue<T extends { jobId: string }>(
       logger.warn({ jobId: job.data.jobId, err: err.message }, `${name}: attempt failed, retrying`);
       return;
     }
-    void handlers.fail(job.data.jobId, err).catch((e: unknown) => {
+    void handlers.fail(job.data.jobId, err, job.data).catch((e: unknown) => {
       logger.error({ jobId: job.data.jobId, err: e }, `${name}: could not mark job failed`);
     });
   });
@@ -175,6 +182,17 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
               fetchFn,
             )
           : null,
+    },
+    {
+      // Spotify as the user: catalog lookups and playlist writes. The real network, never
+      // recorded or replayed, like the YouTube writes
+      provide: SPOTIFY_CLIENTS,
+      inject: [SPOTIFY_TOKENS, REDIS],
+      useFactory: (tokens: SpotifyTokenStore | null, redis: Redis): SpotifyClientFactory | null => {
+        if (!tokens) return null;
+        const pause = new SpotifyPause(redis);
+        return (userId) => new SpotifyApi(userId, tokens, pause);
+      },
     },
     {
       // Writes use the user's own token and the real network (never recorded or replayed)

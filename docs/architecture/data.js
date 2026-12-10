@@ -1012,11 +1012,6 @@ window.ARCH = {
           { name: 'target_platform', type: 'platform' },
           { name: 'status', type: 'job_status' },
           {
-            name: 'target_playlist_id',
-            type: 'text?',
-            note: '建立清單後馬上存下；重試或再次匯出都加到同一個清單。',
-          },
-          {
             name: 'idempotency_key',
             type: 'text',
             note: '前端每次送出產生一個；網路重送時回傳同一個任務。',
@@ -1027,12 +1022,6 @@ window.ARCH = {
             note: '系統原因失敗時退還次數，這個旗標確保只退一次。',
           },
           { name: 'error', type: 'text?' },
-          { name: 'exported_at', type: 'timestamptz?', note: '最近一次匯出完成的時間。' },
-          {
-            name: 'export_error',
-            type: 'text?',
-            note: '最近一次匯出失敗的原因；匯出失敗時任務回到 `done`，歌曲結果不受影響。',
-          },
           { name: 'created_at', type: 'timestamptz' },
           { name: 'updated_at', type: 'timestamptz' },
         ],
@@ -1040,6 +1029,34 @@ window.ARCH = {
           '`(user_id, idempotency_key)` 唯一，重複送出會撞上約束，API 改為回傳原本的任務。',
           '索引 `(user_id, created_at)`：「我的任務」列表依時間排序，不用掃全表。',
           '輸入格式不同，所以 `source_payload` 用 jsonb，結構由 contracts 的 Zod schema 驗證。',
+          '匯出狀態不放在這張表：一個任務可以同時匯出到 YouTube 和 Spotify，各自記在 `playlist_exports`。匯出時 `status` 暫時變成 `exporting`，同一時間只會有一個匯出。',
+        ],
+      },
+      {
+        id: 'playlist_exports',
+        group: 'job',
+        x: 340,
+        y: 408,
+        desc: '一個任務在某個平台的播放清單。',
+        columns: [
+          { name: 'job_id', type: 'uuid', key: 'pk', ref: 'conversion_jobs.id' },
+          { name: 'platform', type: 'platform', key: 'pk', note: '`youtube` 或 `spotify`。' },
+          {
+            name: 'playlist_id',
+            type: 'text?',
+            note: '建立清單後、加歌之前就存下；重試或再次匯出都加到同一個清單。',
+          },
+          { name: 'exported_at', type: 'timestamptz?', note: '最近一次匯出完成的時間。' },
+          {
+            name: 'error',
+            type: 'text?',
+            note: '最近一次匯出失敗的原因；失敗時任務回到 `done`，歌曲結果不受影響。',
+          },
+          { name: 'updated_at', type: 'timestamptz' },
+        ],
+        notes: [
+          '主鍵 `(job_id, platform)`：每個平台一個清單。第 6 週加入 Spotify 時從 `conversion_jobs` 拆出來，migration 先把舊的 YouTube 匯出紀錄搬過來再刪欄位。',
+          '清單描述裡寫 `TrackPort job <id>`：建立清單的回應遺失時，重試用這個標記找回清單，不會多建一個。',
         ],
       },
       {
@@ -1261,6 +1278,7 @@ window.ARCH = {
       { from: 'llm_calls.user_id', to: 'users.id', lane: 295, onDelete: 'set null' },
       { from: 'llm_calls.job_id', to: 'conversion_jobs.id', lane: 325, onDelete: 'set null' },
       { from: 'job_tracks.job_id', to: 'conversion_jobs.id', lane: 610 },
+      { from: 'playlist_exports.job_id', to: 'conversion_jobs.id', lane: 595 },
       { from: 'track_candidates.job_track_id', to: 'job_tracks.id', lane: 896 },
       {
         from: 'job_tracks.selected_candidate_id',

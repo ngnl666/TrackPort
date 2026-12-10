@@ -28,6 +28,8 @@ export interface WorkerConfig {
   googleClientSecret?: string;
   /** 32 bytes, base64: AES-GCM key for OAuth tokens at rest. Unset: YouTube export is off */
   tokenEncryptionKey?: string;
+  /** Spotify app (Personal tier, PKCE: no secret). Unset: Spotify export is off */
+  spotifyClientId?: string;
   /** Semantic cache before Claude's arbitration; loads the local embedding model */
   semanticCache?: boolean;
   /** Embedding model location; default: Transformers.js' own cache in node_modules */

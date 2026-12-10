@@ -20,7 +20,16 @@ import {
   type ExportResponse,
   type JobResponse,
 } from '@trackport/contracts';
-import { and, conversionJobs, type Database, eq, jobTracks, sql, users } from '@trackport/db';
+import {
+  and,
+  conversionJobs,
+  type Database,
+  eq,
+  jobTracks,
+  playlistExports,
+  sql,
+  users,
+} from '@trackport/db';
 import {
   BudgetService,
   ConversionQueue,
@@ -29,8 +38,13 @@ import {
   JobEventsService,
   loadJobTracks,
   playlistUrl,
+  SPOTIFY_TOKENS,
+  spotifyPlaylistUrl,
   type GoogleTokenStore,
+  type SpotifyTokenStore,
 } from '@trackport/worker';
+import { SpotifyOAuthService } from '../auth/spotify-oauth.service.js';
+import { UsersService } from '../auth/users.service.js';
 import { DB } from '../infra/tokens.js';
 import { QuotaService } from './quota.service.js';
 
@@ -89,6 +103,9 @@ export class JobsService {
     @Inject(ExportQueue) private readonly exports: ExportQueue,
     @Inject(JobEventsService) private readonly events: JobEventsService,
     @Inject(GOOGLE_TOKENS) private readonly tokens: GoogleTokenStore | null,
+    @Inject(SPOTIFY_TOKENS) private readonly spotifyTokens: SpotifyTokenStore | null,
+    @Inject(UsersService) private readonly users: UsersService,
+    @Inject(SpotifyOAuthService) private readonly spotifyAuth: SpotifyOAuthService,
   ) {}
 
   /**
@@ -188,10 +205,26 @@ export class JobsService {
       createdAt: job.createdAt.toISOString(),
       tracks: await loadJobTracks(this.db, job.id),
       eventsCursor,
-      playlistUrl: job.targetPlaylistId ? playlistUrl(job.targetPlaylistId) : null,
-      exportedAt: job.exportedAt?.toISOString() ?? null,
-      exportError: job.exportError,
+      exports: await this.exportsOf(job.id),
     };
+  }
+
+  /** Each platform's playlist for the job page */
+  private async exportsOf(jobId: string): Promise<JobResponse['exports']> {
+    const rows = await this.db.query.playlistExports.findMany({
+      where: eq(playlistExports.jobId, jobId),
+    });
+    const one = (platform: 'youtube' | 'spotify') => {
+      const row = rows.find((r) => r.platform === platform);
+      if (!row) return null;
+      const url = platform === 'spotify' ? spotifyPlaylistUrl : playlistUrl;
+      return {
+        playlistUrl: row.playlistId ? url(row.playlistId) : null,
+        exportedAt: row.exportedAt?.toISOString() ?? null,
+        error: row.error,
+      };
+    };
+    return { youtube: one('youtube'), spotify: one('spotify') };
   }
 
   /**
@@ -199,20 +232,37 @@ export class JobsService {
    * concurrent requests through; the worker then makes the export itself safe to retry.
    */
   async startExport(job: JobRow, userId: string, req: ExportRequest): Promise<ExportResponse> {
-    if (!this.tokens) {
+    const spotify = req.target === 'spotify';
+    if (spotify ? !this.spotifyTokens || !this.spotifyAuth.configured : !this.tokens) {
       throw apiError(HttpStatus.SERVICE_UNAVAILABLE, {
         code: 'export_not_configured',
-        message: '伺服器尚未設定 YouTube 匯出（TOKEN_ENCRYPTION_KEY）',
+        message: spotify
+          ? '伺服器尚未設定 Spotify 匯出（SPOTIFY_CLIENT_ID）'
+          : '伺服器尚未設定 YouTube 匯出（TOKEN_ENCRYPTION_KEY）',
       });
     }
-    // Exports go to the owner's own YouTube account; an admin viewing the job cannot start one
+    // Exports go to the owner's own account; an admin viewing the job cannot start one
     if (job.userId !== userId) {
       throw apiError(HttpStatus.FORBIDDEN, {
         code: 'not_owner',
         message: '只有建立這個任務的人可以匯出',
       });
     }
-    if (!(await this.tokens.hasYouTube(userId))) {
+    if (spotify) {
+      const user = await this.users.findById(userId);
+      if (!user || !this.spotifyAuth.allows(user)) {
+        throw apiError(HttpStatus.FORBIDDEN, {
+          code: 'spotify_not_allowed',
+          message: 'Spotify 匯出只開放給授權名單上的帳號',
+        });
+      }
+      if (!(await this.spotifyTokens!.connected(userId))) {
+        throw apiError(HttpStatus.CONFLICT, {
+          code: 'spotify_not_connected',
+          message: '請先連結 Spotify 帳號',
+        });
+      }
+    } else if (!(await this.tokens!.hasYouTube(userId))) {
       throw apiError(HttpStatus.CONFLICT, {
         code: 'youtube_not_connected',
         message: '請先連結 YouTube 帳號',
@@ -239,7 +289,7 @@ export class JobsService {
 
     const [flipped] = await this.db
       .update(conversionJobs)
-      .set({ status: 'exporting', exportError: null })
+      .set({ status: 'exporting' })
       .where(and(eq(conversionJobs.id, job.id), eq(conversionJobs.status, 'done')))
       .returning({ id: conversionJobs.id });
     if (!flipped) {
@@ -253,8 +303,18 @@ export class JobsService {
       status: 'exporting',
       error: null,
     });
+    // A new attempt clears the last failure of this platform
+    await this.db
+      .update(playlistExports)
+      .set({ error: null })
+      .where(and(eq(playlistExports.jobId, job.id), eq(playlistExports.platform, req.target)));
     try {
-      await this.exports.enqueue({ jobId: job.id, title: req.title, privacy: req.privacy });
+      await this.exports.enqueue({
+        jobId: job.id,
+        target: req.target,
+        title: req.title,
+        privacy: req.privacy,
+      });
     } catch (err) {
       this.logger.error({ jobId: job.id, err }, 'export enqueue failed');
       await this.db

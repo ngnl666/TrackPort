@@ -38,8 +38,11 @@ async function Job({
       initialCandidates={
         reviewTracks ? Object.fromEntries(reviewTracks.map((t) => [t.id, t.candidates])) : null
       }
-      youtubeConnected={session.me.youtubeConnected}
-      youtubeOutcome={typeof query.youtube === 'string' ? query.youtube : null}
+      connections={{ youtube: session.me.youtubeConnected, spotify: session.me.spotify }}
+      outcomes={{
+        youtube: typeof query.youtube === 'string' ? query.youtube : null,
+        spotify: typeof query.spotify === 'string' ? query.spotify : null,
+      }}
     />
   );
 }
