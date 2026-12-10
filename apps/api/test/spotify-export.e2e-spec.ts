@@ -9,6 +9,7 @@ import {
   createDb,
   eq,
   jobTracks,
+  llmCalls,
   oauthAccounts,
   platformMappings,
   runMigrations,
@@ -347,6 +348,9 @@ describe('Spotify connect and export (e2e)', () => {
     }
     await exportQueue?.close();
     await app?.close();
+    // llm_calls survive a user delete (SET NULL) by design; remove the fake arbitration calls
+    // so they do not show up in the dev database's cost numbers
+    for (const id of ids) await handle?.db.delete(llmCalls).where(eq(llmCalls.userId, id));
     for (const googleSub of subs)
       await handle?.db.delete(users).where(eq(users.googleSub, googleSub));
     await handle?.close();
