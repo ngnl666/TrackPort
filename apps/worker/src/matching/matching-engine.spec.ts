@@ -170,6 +170,27 @@ describe('MatchingEngine', () => {
     expect(result.candidates.map((c) => c.videoId)).toContain('cov1');
   });
 
+  it('searches once more with "official" before leaving a song for review', async () => {
+    const fanUploads: VideoResult[] = [
+      { videoId: 'fan1', title: '晴天 live 2016 fancam', channel: 'someone' },
+      { videoId: 'fan2', title: '晴天 KTV', channel: 'karaoke' },
+    ];
+    const { engine, youtube, ctx } = setup({});
+    vi.mocked(youtube.search).mockImplementation(async (q: string) =>
+      q.endsWith('official') ? [official] : fanUploads,
+    );
+    const result = await engine.match(song, ctx);
+
+    expect(vi.mocked(youtube.search).mock.calls.map(([q]) => q)).toEqual([
+      '周杰倫 晴天',
+      '周杰倫 晴天 official',
+    ]);
+    expect(result).toMatchObject({ status: 'matched', decidedBy: 'rule' });
+    expect(result.candidates[result.selected!]!.videoId).toBe('jvr1');
+    // The fan uploads stay candidates for the review screen
+    expect(result.candidates.map((c) => c.videoId)).toContain('fan1');
+  });
+
   it("prefers the owner's own manual pick over the shared mapping, for them only", async () => {
     const { engine, mappings, youtube, ctx } = setup({});
     const first = await engine.match(song, ctx);

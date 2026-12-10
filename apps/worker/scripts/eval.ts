@@ -5,6 +5,11 @@
  *   pnpm --filter @trackport/worker eval                # parse + full matching
  *   pnpm --filter @trackport/worker eval --parse-only   # Claude parsing only, no YouTube quota
  *   pnpm --filter @trackport/worker eval --validate     # check the dataset, no API calls
+ *   pnpm --filter @trackport/worker eval --twice        # then the same songs again: cache effect
+ *
+ * EVAL_MAX_LIVE_SEARCHES caps YouTube searches that really go to the network in fill or
+ * record mode (fixtures replay for free); a song past the cap is skipped and reported, so
+ * `EXTERNAL_API_MODE=fill EVAL_MAX_LIVE_SEARCHES=0` shows what a full run would still cost.
  *
  * EXTERNAL_API_MODE=record saves every Claude/YouTube/MusicBrainz response under
  * apps/worker/fixtures/http; EXTERNAL_API_MODE=replay reruns the same eval offline for free,
@@ -27,6 +32,7 @@ import {
   createRecordingFetch,
   MatchingEngine,
   MusicBrainzApi,
+  aliasKey,
   normalizeText,
   PARSE_MODEL,
   THRESHOLDS,
@@ -36,6 +42,7 @@ import {
   type MappedVideo,
   type MatchResult,
   type ParsedTrack,
+  type VideoResult,
 } from '../dist/index.js';
 
 interface Case {
@@ -53,7 +60,21 @@ const root = join(here, '..', '..', '..');
 const datasetPath = process.env.EVAL_DATASET ?? join(root, 'eval', 'dataset.jsonl');
 const parseOnly = process.argv.includes('--parse-only');
 const mode = (process.env.EXTERNAL_API_MODE ?? 'live') as ExternalApiMode;
-const fetchFn = createRecordingFetch(mode, join(here, '..', 'fixtures', 'http'));
+const twice = process.argv.includes('--twice');
+const maxLiveSearches = Number(process.env.EVAL_MAX_LIVE_SEARCHES ?? Infinity);
+class SearchCapReached extends Error {}
+let liveSearches = 0;
+let cappedSearches = 0;
+const fetchFn = createRecordingFetch(mode, join(here, '..', 'fixtures', 'http'), (url) => {
+  if (!url.includes('/youtube/v3/search')) return;
+  if (liveSearches >= maxLiveSearches) {
+    cappedSearches++;
+    throw new SearchCapReached(url);
+  }
+  liveSearches++;
+});
+const capped = (err: unknown) =>
+  err instanceof SearchCapReached || (err as Error | undefined)?.cause instanceof SearchCapReached;
 
 if (!existsSync(datasetPath)) {
   console.error(
@@ -220,27 +241,44 @@ const limiter = {
 };
 const contact = process.env.MUSICBRAINZ_CONTACT;
 
+const searchCache = new Map<string, VideoResult[]>();
+const mappings = new MemoryMappings();
+
+/** YouTube budget and Claude arbitration spent by the current pass */
+const spend = { searches: 0, units: 0 };
+const judgeCalls = () => claudeCalls.filter((c) => c !== call).length;
+
 const engine = parseOnly
   ? null
   : new MatchingEngine({
-      mappings: new MemoryMappings(),
+      mappings,
       youtube: new YouTubeApi(youtubeKey!, fetchFn),
       musicbrainz: contact
         ? new MusicBrainzApi(`TrackPort/0.3 ( ${contact} )`, limiter as never, fetchFn)
         : null,
       arbiter: new ClaudeArbiter(claude),
-      quota: { charge: async () => true, markExhausted: async () => {} },
-      searchCache: null,
+      // Counts what each pass would spend from the daily YouTube budget
+      quota: {
+        charge: async (cost: { searches?: number; units: number }) => {
+          spend.searches += cost.searches ?? 0;
+          spend.units += cost.units;
+          return true;
+        },
+        markExhausted: async () => {},
+      },
+      // In memory, like the 7-day Redis search cache in production
+      searchCache: {
+        get: async (q: string) => searchCache.get(q) ?? null,
+        set: async (q: string, results: VideoResult[]) => void searchCache.set(q, results),
+      },
       warn: (message, extra) => console.warn(`! ${message}`, extra),
     });
 
-const rows = [];
-for (const [i, c] of cases.entries()) {
-  const t = pick(c, i);
-  const parsedOk = !!t && artistMatches(t.artist, c.artist) && matchesAny(t.title, c.title);
-  let result: MatchResult | null = null;
-  if (engine && t) {
-    result = await engine.match(
+const picks = cases.map((c, i) => pick(c, i));
+const matchCase = async (t: ParsedTrack | null): Promise<MatchResult | 'capped' | null> => {
+  if (!engine || !t) return null;
+  try {
+    return await engine.match(
       {
         artist: t.artist,
         artistAliases: t.artistAliases,
@@ -250,9 +288,23 @@ for (const [i, c] of cases.entries()) {
       },
       { mayUseClaude: async () => true, recordClaudeCall: async (x) => void claudeCalls.push(x) },
     );
+  } catch (err) {
+    if (capped(err)) return 'capped';
+    throw err;
   }
+};
+
+const rows = [];
+let skippedByCap = 0;
+for (const [i, c] of cases.entries()) {
+  const t = picks[i]!;
+  const parsedOk = !!t && artistMatches(t.artist, c.artist) && matchesAny(t.title, c.title);
+  const outcome = await matchCase(t);
+  if (outcome === 'capped') skippedByCap++;
+  const result = outcome === 'capped' ? null : outcome;
   const top = result?.candidates[0] ?? null;
-  const firstResult = result?.candidates.find((x) => x.rank === 0) ?? null;
+  // Week 2's baseline: the first result of the first search (not of the "official" retry)
+  const firstResult = result?.candidates.find((x) => x.rank === 0 && !x.retry) ?? null;
   const picked = result && result.selected !== null ? result.candidates[result.selected]! : null;
   const label = c.youtubeIds ?? null;
   const isRight = (videoId: string | undefined) => !!videoId && !!label?.includes(videoId);
@@ -286,6 +338,36 @@ for (const [i, c] of cases.entries()) {
       rank: x.rank,
     })),
   });
+}
+
+const firstPass = { ...spend, judgeCalls: judgeCalls() };
+
+// --twice: the same songs again, sharing the mapping table and search cache, like a second
+// conversion. Then once more after the songs left for review are confirmed (with their label),
+// as a user does on the review screen: confirmed answers go to the mapping table
+type Pass = { searches: number; units: number; judgeCalls: number };
+let secondPass: Pass | null = null;
+let afterReview: Pass | null = null;
+const rerun = async (): Promise<Pass> => {
+  spend.searches = 0;
+  spend.units = 0;
+  const judgedBefore = judgeCalls();
+  for (const t of picks) await matchCase(t);
+  return { ...spend, judgeCalls: judgeCalls() - judgedBefore };
+};
+if (twice && engine) {
+  secondPass = await rerun();
+  for (const [i, row] of rows.entries()) {
+    const t = picks[i];
+    const label = cases[i]!.youtubeIds?.[0];
+    if (row.status !== 'needs_review' || !t || !label) continue;
+    const canonicalTrackId = await mappings.upsertCanonical({ mbid: null });
+    await mappings.save(
+      { canonicalTrackId, videoId: label, title: '', channel: null, confidence: 1, source: 'user' },
+      [aliasKey(t.artist, t.title)],
+    );
+  }
+  afterReview = await rerun();
 }
 
 const pct = (n: number, d: number) => (d === 0 ? 'n/a' : `${((n / d) * 100).toFixed(1)}%`);
@@ -339,6 +421,9 @@ const summary = {
   leftForReview: review,
   decidedByClaude: byLlm,
   claude: { calls: claudeCalls.length, costUsd: cost },
+  youtube: { firstPass, secondPass, afterReview },
+  liveSearches,
+  skippedByCap,
 };
 
 console.log(
@@ -366,6 +451,32 @@ console.log(
     ? `\nClaude: ${claudeCalls.length} recorded calls replayed, nothing spent (they cost $${cost.toFixed(5)} when recorded)`
     : `\nClaude: ${claudeCalls.length} calls, $${cost.toFixed(5)} (mode: ${mode})`,
 );
+
+if (!parseOnly) {
+  console.log(
+    `\nFirst pass:  ${firstPass.searches} YouTube searches, ${firstPass.units} units, ${firstPass.judgeCalls} Claude arbitrations`,
+  );
+  if (secondPass) {
+    console.log(
+      `Second pass: ${secondPass.searches} YouTube searches, ${secondPass.units} units, ${secondPass.judgeCalls} Claude arbitrations (same songs again)`,
+    );
+  }
+  if (afterReview) {
+    console.log(
+      `After review: ${afterReview.searches} YouTube searches, ${afterReview.units} units, ${afterReview.judgeCalls} Claude arbitrations (songs left for review confirmed first)`,
+    );
+  }
+}
+if (mode === 'fill' || mode === 'record') {
+  console.log(
+    `Live YouTube searches: ${liveSearches}${Number.isFinite(maxLiveSearches) ? ` (cap ${maxLiveSearches})` : ''}`,
+  );
+}
+if (skippedByCap > 0) {
+  console.log(
+    `${skippedByCap} songs skipped by EVAL_MAX_LIVE_SEARCHES (${cappedSearches} searches refused): they count as not matched`,
+  );
+}
 
 const outDir = join(root, 'eval', 'results');
 mkdirSync(outDir, { recursive: true });

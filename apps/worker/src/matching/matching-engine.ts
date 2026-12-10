@@ -27,6 +27,8 @@ export interface TrackInput {
 export interface ScoredCandidate extends VideoCandidate {
   score: number;
   breakdown: ScoreBreakdown | null;
+  /** Found by the "official" retry search, not the first one (its rank is within that search) */
+  retry?: true;
 }
 
 export type MatchSource = 'mapping' | 'search' | 'playlist';
@@ -87,7 +89,8 @@ const MIN_JUDGE_CONFIDENCE = 0.7;
  *   1. mapping table by normalized artist|title      (free)
  *   2. MusicBrainz -> canonical track -> mapping table (free, 1 req/s)
  *   2b. the source playlist's own video, unless it clearly disagrees (free)
- *   3. YouTube search, charged to the quota budget   (100 units)
+ *   3. YouTube search, charged to the quota budget   (100 units; once more with "official"
+ *      for a song that would otherwise go to review)
  *   4. rule score; Claude only when the rule is unsure, after the semantic cache
  * Every decided match is written back, so the next request for the song stops at step 1.
  */
@@ -147,37 +150,38 @@ export class MatchingEngine {
     // 3. Search YouTube, paying from the daily budget. The source video stays a candidate, so
     // the user can still pick it in review
     const found = await this.searchAndScore(track, recording);
-    const candidates =
+    let candidates =
       source && !found.some((c) => c.videoId === source.videoId)
         ? [...found, source].sort((a, b) => b.score - a.score)
         : found;
+
+    // 4. Rule first; Claude only for the uncertain middle
+    let decision =
+      candidates.length > 0 ? await this.choose(track, recording, candidates, ctx) : null;
+
+    // 3b. Still undecided: the official upload is often just outside the top 5 (live clips,
+    // fancams and lyric re-uploads crowd it out). One more search, "official" added, before
+    // asking the user. Costs a search only for songs that would otherwise go to review
+    if (!decision) {
+      const more = await this.searchAndScore(track, recording, 'official');
+      const added = more
+        .filter((m) => !candidates.some((c) => c.videoId === m.videoId))
+        .map((m) => ({ ...m, retry: true as const }));
+      if (added.length > 0) {
+        candidates = [...candidates, ...added].sort((a, b) => b.score - a.score);
+        decision = await this.choose(track, recording, candidates, ctx);
+      }
+    }
+
     const base = { candidates, canonicalTrackId, source: 'search' as const, searched: true };
     if (candidates.length === 0) {
       return { ...base, status: 'failed', selected: null, decidedBy: null };
     }
-
-    // 4. Rule first; Claude only for the uncertain middle
-    const rule = decide(candidates.map((c) => c.score));
-    let selected: number | null = null;
-    let decidedBy: DecidedBy | null = null;
-    let confidence = 0;
-    if (rule.kind === 'accept') {
-      selected = rule.index;
-      decidedBy = 'rule';
-      confidence = candidates[rule.index]!.score;
-    } else if (rule.kind === 'judge') {
-      const verdict = await this.judge(track, recording, candidates, ctx);
-      if (verdict && verdict.index !== null && verdict.confidence >= MIN_JUDGE_CONFIDENCE) {
-        selected = verdict.index;
-        decidedBy = 'llm';
-        confidence = verdict.confidence;
-      }
-    }
-
-    if (selected === null) {
+    if (!decision) {
       // Not sure enough to decide: keep the best guess visible, let the user confirm (week 4)
       return { ...base, status: 'needs_review', selected: 0, decidedBy: null };
     }
+    const { selected, decidedBy, confidence } = decision;
 
     canonicalTrackId = await this.saveMatch(
       track,
@@ -262,11 +266,31 @@ export class MatchingEngine {
     }
   }
 
-  private async searchAndScore(track: TrackInput, recording: Recording | null) {
+  /** The rule's pick, or Claude's when the rule is unsure; null when neither is confident */
+  private async choose(
+    track: TrackInput,
+    recording: Recording | null,
+    candidates: ScoredCandidate[],
+    ctx: MatchContext,
+  ): Promise<{ selected: number; decidedBy: DecidedBy; confidence: number } | null> {
+    const rule = decide(candidates.map((c) => c.score));
+    if (rule.kind === 'accept') {
+      return { selected: rule.index, decidedBy: 'rule', confidence: candidates[rule.index]!.score };
+    }
+    if (rule.kind !== 'judge') return null;
+    const verdict = await this.judge(track, recording, candidates, ctx);
+    if (verdict && verdict.index !== null && verdict.confidence >= MIN_JUDGE_CONFIDENCE) {
+      return { selected: verdict.index, decidedBy: 'llm', confidence: verdict.confidence };
+    }
+    return null;
+  }
+
+  /** `extra` is appended to every query (the "official" retry) */
+  private async searchAndScore(track: TrackInput, recording: Recording | null, extra?: string) {
     const youtube = this.deps.youtube;
     if (!youtube) throw failures.youtubeNotConfigured();
     const queryFor = (title: string) =>
-      [track.artist, title, track.version].filter(Boolean).join(' ');
+      [track.artist, title, track.version, extra].filter(Boolean).join(' ');
 
     let results = await this.search(queryFor(track.title));
     // The Data API returns nothing for some titles the website finds (seen with

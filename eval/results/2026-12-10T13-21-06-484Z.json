@@ -1,0 +1,3436 @@
+{
+  "summary": {
+    "at": "2026-12-10T13:21:06.484Z",
+    "mode": "fill",
+    "model": "claude-haiku-5-5",
+    "thresholds": {
+      "autoAccept": 0.75,
+      "judge": 0.4,
+      "minMargin": 0.05
+    },
+    "cases": 50,
+    "parsedTracks": 50,
+    "parseAccuracy": 1,
+    "labelled": 50,
+    "baselineAccuracy": 0.78,
+    "engineAccuracy": 0.94,
+    "leftForReview": 0,
+    "decidedByClaude": 17,
+    "claude": {
+      "calls": 22,
+      "costUsd": 0.00487098
+    },
+    "youtube": {
+      "firstPass": {
+        "searches": 55,
+        "units": 5554,
+        "judgeCalls": 21
+      },
+      "secondPass": {
+        "searches": 0,
+        "units": 0,
+        "judgeCalls": 0
+      },
+      "afterReview": {
+        "searches": 0,
+        "units": 0,
+        "judgeCalls": 0
+      }
+    },
+    "liveSearches": 0,
+    "skippedByCap": 0
+  },
+  "thresholdTable": [
+    {
+      "threshold": 0.3,
+      "coverage": 1,
+      "precision": 0.88
+    },
+    {
+      "threshold": 0.35,
+      "coverage": 1,
+      "precision": 0.88
+    },
+    {
+      "threshold": 0.4,
+      "coverage": 1,
+      "precision": 0.88
+    },
+    {
+      "threshold": 0.45,
+      "coverage": 1,
+      "precision": 0.88
+    },
+    {
+      "threshold": 0.5,
+      "coverage": 1,
+      "precision": 0.88
+    },
+    {
+      "threshold": 0.55,
+      "coverage": 0.98,
+      "precision": 0.8775510204081632
+    },
+    {
+      "threshold": 0.6,
+      "coverage": 0.98,
+      "precision": 0.8775510204081632
+    },
+    {
+      "threshold": 0.65,
+      "coverage": 0.98,
+      "precision": 0.8775510204081632
+    },
+    {
+      "threshold": 0.7,
+      "coverage": 0.96,
+      "precision": 0.8958333333333334
+    },
+    {
+      "threshold": 0.75,
+      "coverage": 0.96,
+      "precision": 0.8958333333333334
+    },
+    {
+      "threshold": 0.8,
+      "coverage": 0.88,
+      "precision": 0.8863636363636364
+    },
+    {
+      "threshold": 0.85,
+      "coverage": 0.8,
+      "precision": 0.925
+    },
+    {
+      "threshold": 0.9,
+      "coverage": 0.18,
+      "precision": 0.8888888888888888
+    },
+    {
+      "threshold": 0.95,
+      "coverage": 0.12,
+      "precision": 1
+    }
+  ],
+  "rows": [
+    {
+      "input": "01. 周杰倫 - 晴天",
+      "expected": {
+        "artist": "周杰倫",
+        "title": "晴天",
+        "youtubeIds": ["DYptgVvkVLQ"]
+      },
+      "parsed": {
+        "artist": "周杰倫",
+        "title": "晴天",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "DYptgVvkVLQ",
+        "title": "周杰倫 Jay Chou【晴天 Sunny Day】-Official Music Video",
+        "channel": "周杰倫 Jay Chou",
+        "score": 0.888
+      },
+      "topScore": 0.888,
+      "topCorrect": true,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "DYptgVvkVLQ",
+          "title": "周杰倫 Jay Chou【晴天 Sunny Day】-Official Music Video",
+          "channel": "周杰倫 Jay Chou",
+          "score": 0.888,
+          "rank": 1
+        },
+        {
+          "videoId": "3-DteAHyRnI",
+          "title": "晴天 周杰伦 (歌词版)",
+          "channel": "GM Lyric",
+          "score": 0.646,
+          "rank": 0
+        },
+        {
+          "videoId": "dllBY_Hdd88",
+          "title": "周杰倫   晴天 無損音樂FLAC 歌詞LYRICS 純享",
+          "channel": "MusicDelta",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "v10bFxUDZsA",
+          "title": "周杰倫  -  晴天【歌詞】",
+          "channel": "Yuna Jiang",
+          "score": 0.613,
+          "rank": 4
+        },
+        {
+          "videoId": "JKPVRyg01gg",
+          "title": "【周杰倫地表最強演唱會LIVE-晴天】 Jay Chou's The Invincible Concert LIVE (Sunny Day)",
+          "channel": "周杰倫 Jay Chou",
+          "score": 0.604,
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "input": "告五人《愛人錯過》🎧",
+      "expected": {
+        "artist": "告五人",
+        "title": "愛人錯過",
+        "youtubeIds": ["6D79CYTxvOM"]
+      },
+      "parsed": {
+        "artist": "告五人",
+        "title": "愛人錯過",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "6D79CYTxvOM",
+        "title": "告五人 Accusefive 【愛人錯過 Somewhere in time】Official Music Video",
+        "channel": "告五人Accusefive",
+        "score": 0.875
+      },
+      "topScore": 0.875,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "6D79CYTxvOM",
+          "title": "告五人 Accusefive 【愛人錯過 Somewhere in time】Official Music Video",
+          "channel": "告五人Accusefive",
+          "score": 0.875,
+          "rank": 0
+        },
+        {
+          "videoId": "9ll9sJex1b4",
+          "title": "【告五人】《爱人错过》愿有情人永不错过｜永远22！2023 bilibili毕业歌会",
+          "channel": "Bret Silver CCY",
+          "score": 0.725,
+          "rank": 3
+        },
+        {
+          "videoId": "TRhnij5s6PY",
+          "title": "聲生不息 寶島季 ｜ 第12集 ｜ 告五人《 愛人錯過 》 蕩氣迴腸不容錯過 ｜ 告五人",
+          "channel": "TVB  綜藝 ",
+          "score": 0.633,
+          "rank": 4
+        },
+        {
+          "videoId": "XlaZ3-Jnmzs",
+          "title": "告五人 《愛人錯過》歌詞版",
+          "channel": "歌詞站",
+          "score": 0.608,
+          "rank": 2
+        },
+        {
+          "videoId": "i_ZHOGNEaJM",
+          "title": "MAYDAY五月天 ╳ 告五人 Accusefive [ 愛人錯過 Somewhere in Time ] 5525版 Official Live Video",
+          "channel": "相信音樂BinMusic",
+          "score": 0.492,
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "input": "小情歌 / 蘇打綠",
+      "expected": {
+        "artist": "蘇打綠",
+        "title": "小情歌",
+        "youtubeIds": ["1205I77ovXo"]
+      },
+      "parsed": {
+        "artist": "蘇打綠",
+        "title": "小情歌",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "1205I77ovXo",
+        "title": "蘇打綠 sodagreen【小情歌 Little Love Song】（蘇打綠版）Official Music Video",
+        "channel": "sodagreen_aka_oaeen",
+        "score": 0.992
+      },
+      "topScore": 0.992,
+      "topCorrect": true,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "1205I77ovXo",
+          "title": "蘇打綠 sodagreen【小情歌 Little Love Song】（蘇打綠版）Official Music Video",
+          "channel": "sodagreen_aka_oaeen",
+          "score": 0.992,
+          "rank": 1
+        },
+        {
+          "videoId": "vD9Uwz8NSYA",
+          "title": "【4K典藏】苏打绿《小情歌》，现场万人催泪大合唱！多少人的共鸣！！！",
+          "channel": "辉仔的音乐小铺",
+          "score": 0.808,
+          "rank": 3
+        },
+        {
+          "videoId": "0aBKCFFFIEE",
+          "title": "小情歌(R&B)/ Haohao |原唱：蘇打綠｜『你知道 就算大雨讓這座城市顛倒我會給你懷抱』",
+          "channel": "Haohao Music",
+          "score": 0.75,
+          "rank": 0
+        },
+        {
+          "videoId": "uA_T4riT8oU",
+          "title": "[Piano Cover]蘇打綠 sodagreen-小情歌｜困難鋼琴版",
+          "channel": "Nice piano sheets",
+          "score": 0.567,
+          "rank": 2
+        },
+        {
+          "videoId": "UKUK3TXsI_M",
+          "title": "小情歌-蘇打綠『這是一首簡單的小情歌　唱著人們心腸的曲折』【動態歌詞 單曲循環】",
+          "channel": " look at me",
+          "score": 0.508,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "五月天 Mayday【倔強 Stubborn】Official Music Video",
+      "expected": {
+        "artist": "五月天",
+        "title": "倔強",
+        "youtubeIds": ["R2s-H_crYkc"]
+      },
+      "parsed": {
+        "artist": "五月天",
+        "title": "倔強",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "R2s-H_crYkc",
+        "title": "五月天 Mayday【倔強 Stubborn】Official Music Video",
+        "channel": "滾石唱片 ROCK RECORDS",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "R2s-H_crYkc",
+          "title": "五月天 Mayday【倔強 Stubborn】Official Music Video",
+          "channel": "滾石唱片 ROCK RECORDS",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "myXAoyFHf80",
+          "title": "五月天   倔强 無損音樂FLAC 歌詞LYRICS 純享",
+          "channel": "MusicDelta",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "w_OfGctVLdE",
+          "title": "MAYDAY五月天 [ 倔強 Persistence ] Official Live Video",
+          "channel": "相信音樂BinMusic",
+          "score": 0.513,
+          "rank": 1
+        },
+        {
+          "videoId": "-UPIBiEgPPU",
+          "title": "MAYDAY五月天 [ 倔強 Persistence ] feat.周杰倫 Official Live Video",
+          "channel": "相信音樂BinMusic",
+          "score": 0.488,
+          "rank": 4
+        },
+        {
+          "videoId": "FpYPmkfynIo",
+          "title": "The Last Together 周思齊 feat. 五月天 [ 倔強 Persistence ] ｜周思齊引退賽",
+          "channel": "相信音樂BinMusic",
+          "score": 0.206,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "JJ Lin 林俊傑 - 江南",
+      "expected": {
+        "artist": "林俊傑",
+        "title": "江南",
+        "youtubeIds": ["G97_rOdHcnY"]
+      },
+      "parsed": {
+        "artist": "林俊傑",
+        "title": "江南",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "G97_rOdHcnY",
+        "title": "林俊傑 JJ Lin【江南 River South】官方完整版 MV",
+        "channel": "太合音樂 Taihe Music-精選",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "G97_rOdHcnY",
+          "title": "林俊傑 JJ Lin【江南 River South】官方完整版 MV",
+          "channel": "太合音樂 Taihe Music-精選",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "HWeDMjP-3Do",
+          "title": "[ 纯享版 ] 林忆莲 林俊杰《江南》《梦想的声音2》EP.12 20180119 /浙江卫视官方HD/",
+          "channel": "浙江卫视音乐频道 ZJSTV Music Channel - 欢迎订阅 -",
+          "score": 0.879,
+          "rank": 2
+        },
+        {
+          "videoId": "JrHoCjYvTS4",
+          "title": "江南 林俊杰 (歌词版)",
+          "channel": "GM Lyric",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "3f0yjEsN-4M",
+          "title": "【經典老歌】林俊傑 - 江南（KTV歌詞版）",
+          "channel": "華語高清KTV音樂",
+          "score": 0.613,
+          "rank": 4
+        },
+        {
+          "videoId": "gCOAR3QWCeQ",
+          "title": "林俊傑 JJ Lin / 李健 Li Jian -《江南》 River South - JJ20 現場版 Live in Wuhan",
+          "channel": "JJ Lin林俊傑",
+          "score": 0.596,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "邓紫棋 - 光年之外",
+      "expected": {
+        "artist": "鄧紫棋",
+        "title": "光年之外",
+        "youtubeIds": ["T4SimnaiktU"]
+      },
+      "parsed": {
+        "artist": "邓紫棋",
+        "title": "光年之外",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "T4SimnaiktU",
+        "title": "G.E.M.【光年之外 LIGHT YEARS AWAY 】MV (電影《太空潛航者 Passengers》中文主題曲) [HD] 鄧紫棋",
+        "channel": "GEMblog",
+        "score": 0.975
+      },
+      "topScore": 0.975,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "T4SimnaiktU",
+          "title": "G.E.M.【光年之外 LIGHT YEARS AWAY 】MV (電影《太空潛航者 Passengers》中文主題曲) [HD] 鄧紫棋",
+          "channel": "GEMblog",
+          "score": 0.975,
+          "rank": 0
+        },
+        {
+          "videoId": "y_UBPFyuRMA",
+          "title": "G.E.M. 【光年之外 LIGHT YEARS AWAY 】NASA 2019 Breakthrough Prize Ceremony 鄧紫棋",
+          "channel": "GEMblog",
+          "score": 0.75,
+          "rank": 2
+        },
+        {
+          "videoId": "kjuYYLoe9l4",
+          "title": "G.E.M. 鄧紫棋 光年之外 歌詞",
+          "channel": "龔子歆",
+          "score": 0.742,
+          "rank": 1
+        },
+        {
+          "videoId": "A_NylBn05RI",
+          "title": "【纯享】GEM邓紫棋再唱过亿神曲《光年之外》！超高音域有多强！#gem #音乐 #music",
+          "channel": "SMG音乐频道",
+          "score": 0.683,
+          "rank": 3
+        },
+        {
+          "videoId": "TXuqBU9PgGE",
+          "title": "G.E.M. 鄧紫棋 － 再見／光年之外／漂向北方 with 黃明志 Namewee【第 13 屆 KKBOX 風雲榜 年度風雲歌手】",
+          "channel": "KKBOX",
+          "score": 0.633,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "陳奕迅 Eason Chan 富士山下",
+      "expected": {
+        "artist": "陳奕迅",
+        "title": "富士山下",
+        "youtubeIds": ["ghnT1uOwfrY"]
+      },
+      "parsed": {
+        "artist": "陳奕迅",
+        "title": "富士山下",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "ghnT1uOwfrY",
+        "title": "陳奕迅 - 富士山下",
+        "channel": "PowPing Sia",
+        "score": 0.771
+      },
+      "topScore": 0.771,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "ghnT1uOwfrY",
+          "title": "陳奕迅 - 富士山下",
+          "channel": "PowPing Sia",
+          "score": 0.771,
+          "rank": 0
+        },
+        {
+          "videoId": "EqrZAt_P-tM",
+          "title": "富士山下 陈奕迅 (歌词版)",
+          "channel": "GM Lyric",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "8MLaEChngb0",
+          "title": "陳奕迅 - 富士山下『原諒我不再送花，傷口應要結疤，花瓣鋪滿心裡墳場才害怕，如若你非我不嫁，彼此終必火化一生一世等一天需要代價』『動態歌詞MV』",
+          "channel": "玖梦music",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "tkna1DQT-9Y",
+          "title": "陳奕迅FEAR AND DREAMS世界巡迴演唱會 - 廣州站｜第四場 5 JAN 2024 ENCORE｜《富士山下》",
+          "channel": "Eason Chan",
+          "score": 0.588,
+          "rank": 4
+        },
+        {
+          "videoId": "GBfZ4-u-trk",
+          "title": "陳奕迅 - 富士山下 @ DUO世界巡迴演唱會2007【1080P Live】",
+          "channel": "VocoMaster Karaoke",
+          "score": 0.496,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "張惠妹 aMEI 聽海 (官方完整版)",
+      "expected": {
+        "artist": "張惠妹",
+        "title": "聽海",
+        "youtubeIds": ["mLk61pfiHQ0"]
+      },
+      "parsed": {
+        "artist": "張惠妹",
+        "title": "聽海",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "mLk61pfiHQ0",
+        "title": "張惠妹 A-Mei《聽海》官方MV (Official Music Video)",
+        "channel": "Golden Era 金曲年代",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "mLk61pfiHQ0",
+          "title": "張惠妹 A-Mei《聽海》官方MV (Official Music Video)",
+          "channel": "Golden Era 金曲年代",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "JWwQ54Uj2jY",
+          "title": "張惠妹 A-Mei《聽海》Official Video (4K UPGRADE)",
+          "channel": "Golden Era 金曲年代",
+          "score": 0.879,
+          "rank": 2
+        },
+        {
+          "videoId": "6ROL8H59iQ4",
+          "title": "张惠妹一首《听海》伤感动听！熟悉的旋律响起 你会想起谁？[精选中文好歌] | 中国音乐电视 Music TV",
+          "channel": "中国音乐电视 Music TV",
+          "score": 0.763,
+          "rank": 1
+        },
+        {
+          "videoId": "4ChZ82y8Tzo",
+          "title": "張惠妹 - 聽海(歌詞版)",
+          "channel": "华语歌曲频道",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "n-iBlHIKeGI",
+          "title": "張惠妹經典 1（内附歌詞）01 聽海  02 原來你什麽都不想要  03 藍天  04 勇敢",
+          "channel": "真愛音樂Music-Love-Peace-Joy",
+          "score": 0.613,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "浪子回頭 - 茄子蛋 EggPlantEgg",
+      "expected": {
+        "artist": "茄子蛋",
+        "title": "浪子回頭",
+        "youtubeIds": ["x3bDhtuC5yk"]
+      },
+      "parsed": {
+        "artist": "茄子蛋",
+        "title": "浪子回頭",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "x3bDhtuC5yk",
+        "title": "茄子蛋EggPlantEgg - 浪子回頭 Back Here Again (Official Music Video)",
+        "channel": "茄子蛋EggPlantEgg",
+        "score": 0.875
+      },
+      "topScore": 0.875,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "x3bDhtuC5yk",
+          "title": "茄子蛋EggPlantEgg - 浪子回頭 Back Here Again (Official Music Video)",
+          "channel": "茄子蛋EggPlantEgg",
+          "score": 0.875,
+          "rank": 0
+        },
+        {
+          "videoId": "5SpuDtWbDX8",
+          "title": "[音樂] 茄子蛋 浪子回頭 歌詞",
+          "channel": "Yan",
+          "score": 0.742,
+          "rank": 1
+        },
+        {
+          "videoId": "XgSYzaR-tzU",
+          "title": "浪子回頭 - 茄子蛋【動態歌詞Lyrics/音頻可視化MV】音樂視頻 無損音質",
+          "channel": "TimesMusic時代音樂",
+          "score": 0.725,
+          "rank": 3
+        },
+        {
+          "videoId": "EqCDgckjzOY",
+          "title": "林俊傑 《浪子回頭》 完整版（原唱：茄子蛋）",
+          "channel": "JJ Lin林俊傑",
+          "score": 0.633,
+          "rank": 4
+        },
+        {
+          "videoId": "PDhAEgEiSeI",
+          "title": "茄子蛋EggPlantEgg《浪子回頭》【2019台中跨年LIVE現場演唱版】",
+          "channel": "三立娛樂",
+          "score": 0.608,
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "input": "草東沒有派對 No Party For Cao Dong - 大風吹",
+      "expected": {
+        "artist": "草東沒有派對",
+        "title": "大風吹",
+        "youtubeIds": ["HqmpIQ9l-uA"]
+      },
+      "parsed": {
+        "artist": "草東沒有派對",
+        "title": "大風吹",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "HqmpIQ9l-uA",
+        "title": "草東沒有派對 No Party For Cao Dong - 大風吹 Simon Says【Official Music Video】",
+        "channel": "No Party For Cao Dong 草東沒有派對",
+        "score": 0.875
+      },
+      "topScore": 0.875,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "HqmpIQ9l-uA",
+          "title": "草東沒有派對 No Party For Cao Dong - 大風吹 Simon Says【Official Music Video】",
+          "channel": "No Party For Cao Dong 草東沒有派對",
+          "score": 0.875,
+          "rank": 0
+        },
+        {
+          "videoId": "Ch2PIw5gZJg",
+          "title": "草東沒有派對 No Party For Cao Dong - 大風吹 Simon Says [한글자막]",
+          "channel": "머야",
+          "score": 0.858,
+          "rank": 2
+        },
+        {
+          "videoId": "i5Op-LZsfXg",
+          "title": "大風吹｜草東沒有派對 No Party For Cao Dong「哭啊 喊啊 叫你媽媽帶你去買玩具啊」【動態歌詞】",
+          "channel": "凉茶不凉白开Lyrics🎵",
+          "score": 0.742,
+          "rank": 1
+        },
+        {
+          "videoId": "Ag_sze9mxTY",
+          "title": "大風吹 History Of East Asia | Countryballs MV",
+          "channel": "Basically Thai",
+          "score": 0.566,
+          "rank": 4
+        },
+        {
+          "videoId": "_pbrQ6AdyQc",
+          "title": "大風吹Simon Says(live) - 草東沒有派對 No Party For Cao Dong - Clockenflap",
+          "channel": "OTTO NG",
+          "score": 0.475,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "盧廣仲 Crowd Lu【魚仔 Fish】",
+      "expected": {
+        "artist": "盧廣仲",
+        "title": "魚仔",
+        "youtubeIds": ["ybfWYpYhTQQ"]
+      },
+      "parsed": {
+        "artist": "盧廣仲",
+        "title": "魚仔",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "ybfWYpYhTQQ",
+        "title": "盧廣仲 Crowd Lu【魚仔 He-R】Official Music Video （花甲男孩轉大人主題曲）",
+        "channel": "添翼音樂 TEAM EAR MUSIC",
+        "score": 1
+      },
+      "topScore": 1,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "ybfWYpYhTQQ",
+          "title": "盧廣仲 Crowd Lu【魚仔 He-R】Official Music Video （花甲男孩轉大人主題曲）",
+          "channel": "添翼音樂 TEAM EAR MUSIC",
+          "score": 1,
+          "rank": 0
+        },
+        {
+          "videoId": "tknngBEgCII",
+          "title": "金鐘52／感動!盧廣仲「魚仔」致敬電視人　豬哥亮再現大螢幕…｜三立新聞網SETN.com",
+          "channel": "三立新聞網SETN",
+          "score": 0.85,
+          "rank": 3
+        },
+        {
+          "videoId": "ka-0nrGphZY",
+          "title": "盧廣仲-魚仔 歌詞版",
+          "channel": "音樂愛",
+          "score": 0.742,
+          "rank": 1
+        },
+        {
+          "videoId": "GrttJga0uQo",
+          "title": "盧廣仲 Crowd Lu【魚仔 He-R】勵志演說 高流演唱會 Official Live Video",
+          "channel": "添翼音樂 TEAM EAR MUSIC",
+          "score": 0.567,
+          "rank": 2
+        },
+        {
+          "videoId": "FG0JZp9LX9g",
+          "title": "盧廣仲 Crowd Lu 【快魚仔】Official Lyrics Video （花甲男孩轉大人片頭曲）",
+          "channel": "添翼音樂 TEAM EAR MUSIC",
+          "score": 0.508,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "伍佰 & China Blue - 突然的自我",
+      "expected": {
+        "artist": "伍佰",
+        "title": "突然的自我",
+        "youtubeIds": ["CT-P8-D8CC0"]
+      },
+      "parsed": {
+        "artist": "伍佰 & China Blue",
+        "title": "突然的自我",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "CT-P8-D8CC0",
+        "title": "[avex官方]伍佰 & China Blue 突然的自我(MV完整版)",
+        "channel": "愛貝克思 avex taiwan",
+        "score": 1
+      },
+      "topScore": 1,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "CT-P8-D8CC0",
+          "title": "[avex官方]伍佰 & China Blue 突然的自我(MV完整版)",
+          "channel": "愛貝克思 avex taiwan",
+          "score": 1,
+          "rank": 0
+        },
+        {
+          "videoId": "l9CpPehHb80",
+          "title": "突然的自我 伍佰AndChinaBlue ♫「等不完守候,如果仅有此生 又何用待从头」♫ 超美動態歌詞Lyrics Music ♫ hccmusic-channel",
+          "channel": "hcc music channel",
+          "score": 0.7,
+          "rank": 1
+        },
+        {
+          "videoId": "IRCNo5c4AnQ",
+          "title": "突然的自我 - 伍佰AndChinaBlue ♫「等不完守候,如果仅有此生 又何用待从头」♫ 超美動態 歌詞Lyrics Music ♫ Lyrics Music Chinese",
+          "channel": "Lyrics Music Chinese",
+          "score": 0.692,
+          "rank": 2
+        },
+        {
+          "videoId": "E5riiOC_OG4",
+          "title": "突然的自我 伍佰AndChinaBlue ♫「等不完守候,如果仅有此生 又何用待从头」♫ 超美動態歌詞Lyrics Music ♫ EliotHans Music",
+          "channel": "EliotHans Music Channel",
+          "score": 0.683,
+          "rank": 3
+        },
+        {
+          "videoId": "tLL8U-635WU",
+          "title": "突然的自我",
+          "channel": "saiyick",
+          "score": 0.613,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "Hebe 小幸運",
+      "expected": {
+        "artist": "田馥甄",
+        "title": "小幸運",
+        "youtubeIds": ["GCgvpwLNvtY"]
+      },
+      "parsed": {
+        "artist": "Hebe",
+        "title": "小幸運",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "_sQSXwdtxlY",
+        "title": "【我的少女時代 Our Times】Movie Theme Song - 田馥甄 Hebe Tien《小幸運 A Little Happiness》Official MV",
+        "channel": "玉春雷娛樂文創",
+        "score": 0.888
+      },
+      "topScore": 0.888,
+      "topCorrect": false,
+      "baselineCorrect": false,
+      "engineCorrect": false,
+      "candidates": [
+        {
+          "videoId": "_sQSXwdtxlY",
+          "title": "【我的少女時代 Our Times】Movie Theme Song - 田馥甄 Hebe Tien《小幸運 A Little Happiness》Official MV",
+          "channel": "玉春雷娛樂文創",
+          "score": 0.888,
+          "rank": 1
+        },
+        {
+          "videoId": "YD9r_tTtlaA",
+          "title": "小幸運 (我的少女時代電影主題曲)",
+          "channel": "Hebe Tien - Topic",
+          "score": 0.837,
+          "rank": 4
+        },
+        {
+          "videoId": "Kg-mW8SyNVg",
+          "title": "Our Times《我的少女时代》电影主題曲 -《小幸运》MV by 田馥甄",
+          "channel": "20th Century Studios Singapore",
+          "score": 0.754,
+          "rank": 2
+        },
+        {
+          "videoId": "uRtnhQVW3tE",
+          "title": "Hebe田馥甄温柔演唱《小幸运》，感人至深，唱哭台下很多观众。",
+          "channel": "湖南国际频道 Hunan TV International  Official Channel",
+          "score": 0.746,
+          "rank": 3
+        },
+        {
+          "videoId": "_LULHzfoOCs",
+          "title": "[ CLIP ] 田馥甄《小幸运》《浙江卫视领跑2017演唱会》20161230 /浙江卫视官方HD/",
+          "channel": "浙江卫视音乐频道 ZJSTV Music Channel - 欢迎订阅 -",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "-oMaU3645jg",
+          "title": "田馥甄《小幸運》LoveConcert超級DIVA演唱會",
+          "channel": "無用的日常念念有詞",
+          "score": 0.521,
+          "rank": 0
+        },
+        {
+          "videoId": "sUi1ov7h73E",
+          "title": "田馥甄 Hebe - 小幸運 KTV  R L",
+          "channel": "J vfx",
+          "score": 0.504,
+          "rank": 2
+        },
+        {
+          "videoId": "5YOOTJoSxsg",
+          "title": "田馥甄 《小幸运》 Pinyin Karaoke Version Instrumental Music 拼音卡拉OK伴奏 KTV with Pinyin Lyrics 4k",
+          "channel": "Jwee Karaoke Music - 卡拉OK背景音乐",
+          "score": 0.371,
+          "rank": 3
+        },
+        {
+          "videoId": "CFTZSSJyy7A",
+          "title": "田馥甄 Hebe Tien [ 小幸運 官方Live版 A Little Happiness] LIVE Version (如果 田馥甄巡迴演唱會)",
+          "channel": "華研國際",
+          "score": 0.264,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "#李宗盛 #山丘",
+      "expected": {
+        "artist": "李宗盛",
+        "title": "山丘",
+        "youtubeIds": ["rVEMTxg_LrU"]
+      },
+      "parsed": {
+        "artist": "李宗盛",
+        "title": "山丘",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "rVEMTxg_LrU",
+        "title": "Jonathan Lee李宗盛 [ 山丘 ] Official Music Video",
+        "channel": "相信音樂BinMusic",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "rVEMTxg_LrU",
+          "title": "Jonathan Lee李宗盛 [ 山丘 ] Official Music Video",
+          "channel": "相信音樂BinMusic",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "VLR8raUcujA",
+          "title": "山丘",
+          "channel": "李宗盛 - Topic",
+          "score": 0.854,
+          "rank": 2
+        },
+        {
+          "videoId": "0Pc0TsV9oOI",
+          "title": "李宗盛《山丘》既然青春留不住",
+          "channel": "James Hu",
+          "score": 0.763,
+          "rank": 1
+        },
+        {
+          "videoId": "LPpZOiZFQlc",
+          "title": "李宗盛《山丘》 听懂已是曲中人！[精选中文好歌] | 中国音乐电视 Music TV",
+          "channel": "中国音乐电视 Music TV",
+          "score": 0.738,
+          "rank": 4
+        },
+        {
+          "videoId": "VbzQU7kfIPU",
+          "title": "山丘 李宗盛 歌词",
+          "channel": "Puoysenh Oeng",
+          "score": 0.621,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "孫燕姿 遇見",
+      "expected": {
+        "artist": "孫燕姿",
+        "title": "遇見",
+        "youtubeIds": ["m4nu_F_9dWU"]
+      },
+      "parsed": {
+        "artist": "孫燕姿",
+        "title": "遇見",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "m4nu_F_9dWU",
+        "title": "孫燕姿 Sun Yan-Zi - 遇見 Encounter (official 官方完整版MV)",
+        "channel": "Timeless Music",
+        "score": 0.958
+      },
+      "topScore": 0.958,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "m4nu_F_9dWU",
+          "title": "孫燕姿 Sun Yan-Zi - 遇見 Encounter (official 官方完整版MV)",
+          "channel": "Timeless Music",
+          "score": 0.958,
+          "rank": 0
+        },
+        {
+          "videoId": "WObbdwgB41c",
+          "title": "孫燕姿 Sun Yan-Zi - 遇見 Encounter  4K MV (Official 4K UltraHD Video)",
+          "channel": "Timeless Music",
+          "score": 0.825,
+          "rank": 1
+        },
+        {
+          "videoId": "zgmnU8BxE2c",
+          "title": "遇見 ~ 孫燕姿 ( 動態歌詞 )",
+          "channel": "Yiwei Ho",
+          "score": 0.733,
+          "rank": 2
+        },
+        {
+          "videoId": "crAxGj6ABk0",
+          "title": "遇见 孙燕姿 (歌词版)",
+          "channel": "GM Lyric",
+          "score": 0.717,
+          "rank": 4
+        },
+        {
+          "videoId": "5uDUn5zW8Co",
+          "title": "[KTV] 孫燕姿 - 遇見",
+          "channel": "神鬼再見",
+          "score": 0.6,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "Jolin 蔡依林 - 怪美的 UGLY BEAUTY",
+      "expected": {
+        "artist": "蔡依林",
+        "title": "怪美的",
+        "youtubeIds": ["-wIHmPAvMBo"]
+      },
+      "parsed": {
+        "artist": "蔡依林",
+        "title": "怪美的",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "EOoxwx3Fzdk",
+        "title": "蔡依林 Jolin Tsai 《怪美的 UGLY BEAUTY》Official Lyric Video",
+        "channel": "JOLIN 蔡依林",
+        "score": 0.825
+      },
+      "topScore": 0.825,
+      "topCorrect": false,
+      "baselineCorrect": true,
+      "engineCorrect": false,
+      "candidates": [
+        {
+          "videoId": "EOoxwx3Fzdk",
+          "title": "蔡依林 Jolin Tsai 《怪美的 UGLY BEAUTY》Official Lyric Video",
+          "channel": "JOLIN 蔡依林",
+          "score": 0.825,
+          "rank": 3
+        },
+        {
+          "videoId": "-wIHmPAvMBo",
+          "title": "蔡依林 Jolin Tsai《怪美的 UGLY BEAUTY》Official Music Video",
+          "channel": "JOLIN 蔡依林",
+          "score": 0.792,
+          "rank": 0
+        },
+        {
+          "videoId": "r6II9FsqTDs",
+          "title": "【青春有你】導師合作舞台：蔡依林 Jolin Tsai《怪美的》ft. 管櫟/連淮偉/嘉羿/馮俊傑/孫澤霖",
+          "channel": "Jolin Fans Club & 依林520",
+          "score": 0.75,
+          "rank": 2
+        },
+        {
+          "videoId": "9geTTglwg2U",
+          "title": "【怪美的 Ugly beauty】蔡依林 Jolin Tsai《歌詞》",
+          "channel": "kiki lyrics",
+          "score": 0.742,
+          "rank": 1
+        },
+        {
+          "videoId": "n4o_7N224yc",
+          "title": "2019-12-14 蔡依林Jolin Tsai -《怪美的》+《玫瑰少年》+《甜秘密》+《腦公》Live@第十三屆音樂盛典咪咕匯",
+          "channel": "Jolin Fans Club & 依林520",
+          "score": 0.483,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "如果可以 韋禮安 (電影「月老」主題曲)",
+      "expected": {
+        "artist": "韋禮安",
+        "title": "如果可以",
+        "youtubeIds": ["8MG--WuNW1Y"]
+      },
+      "parsed": {
+        "artist": "韋禮安",
+        "title": "如果可以",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "8MG--WuNW1Y",
+        "title": "韋禮安 WeiBird《如果可以 Red Scarf》MV - 電影「月老」主題曲導演親剪音樂視角版",
+        "channel": "韋禮安 WeiBird",
+        "score": 0.975
+      },
+      "topScore": 0.975,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "8MG--WuNW1Y",
+          "title": "韋禮安 WeiBird《如果可以 Red Scarf》MV - 電影「月老」主題曲導演親剪音樂視角版",
+          "channel": "韋禮安 WeiBird",
+          "score": 0.975,
+          "rank": 0
+        },
+        {
+          "videoId": "E7oRotpNfAo",
+          "title": "韋禮安-如果可以【歌詞】",
+          "channel": "dailyMusic 天天動聽",
+          "score": 0.733,
+          "rank": 2
+        },
+        {
+          "videoId": "1C1rTd-ebyM",
+          "title": "韋禮安 WeiBird《如果可以 Red Scarf》MV - 電影「月老」主題曲 歌詞 lyrics SMDlyrics",
+          "channel": "SMD lyrics",
+          "score": 0.725,
+          "rank": 3
+        },
+        {
+          "videoId": "D-_kqJX5HC0",
+          "title": "林俊傑 JJ Lin /   韋禮安 WeiBird 《如果可以》 Red Scarf - JJ20 FINAL LAP 台北現場版 Live in Taipei",
+          "channel": "JJ Lin林俊傑",
+          "score": 0.617,
+          "rank": 1
+        },
+        {
+          "videoId": "LbiWaeLdqeA",
+          "title": "蔡依林 Jolin Tsai X 韋禮安 WeiBird《如果可以 Red Scarf》Official Live Video",
+          "channel": "JOLIN 蔡依林",
+          "score": 0.592,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "薛之谦 演员",
+      "expected": {
+        "artist": "薛之謙",
+        "title": "演員",
+        "youtubeIds": ["XaN3kUz4KSw"]
+      },
+      "parsed": {
+        "artist": "薛之谦",
+        "title": "演员",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "XaN3kUz4KSw",
+        "title": "薛之謙 Joker Xue【演員】Official Music Video",
+        "channel": "薛之謙 JokerXue",
+        "score": 0.792
+      },
+      "topScore": 0.792,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "XaN3kUz4KSw",
+          "title": "薛之謙 Joker Xue【演員】Official Music Video",
+          "channel": "薛之謙 JokerXue",
+          "score": 0.792,
+          "rank": 0
+        },
+        {
+          "videoId": "2SYLFTqz9U0",
+          "title": "薛之謙 / 演員【歌詞】",
+          "channel": "HISMUSICS",
+          "score": 0.742,
+          "rank": 1
+        },
+        {
+          "videoId": "jGon1pvb23o",
+          "title": "薛之謙 演員 歌詞",
+          "channel": "龔子歆",
+          "score": 0.725,
+          "rank": 3
+        },
+        {
+          "videoId": "yf5Fr25W03Q",
+          "title": "唱尽爱而不得的遗憾！薛之谦神级演唱《演员》失恋的人千万不要听！#星之夜 clip",
+          "channel": "SMG音乐频道",
+          "score": 0.608,
+          "rank": 2
+        },
+        {
+          "videoId": "pN8evfVxGGU",
+          "title": "薛子谦 - 演员 - 高清KTV",
+          "channel": "Thum Jason",
+          "score": 0.419,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "Sunset Rollercoaster 落日飛車 - My Jinji",
+      "expected": {
+        "artist": "落日飛車",
+        "title": "My Jinji",
+        "youtubeIds": ["5xwFCtDc0fI"]
+      },
+      "parsed": {
+        "artist": "落日飛車",
+        "title": "My Jinji",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "5xwFCtDc0fI",
+        "title": "Sunset Rollercoaster - My Jinji (Official Video), 2020",
+        "channel": "Sunset Rollercoaster落日飛車",
+        "score": 0.875
+      },
+      "topScore": 0.875,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "5xwFCtDc0fI",
+          "title": "Sunset Rollercoaster - My Jinji (Official Video), 2020",
+          "channel": "Sunset Rollercoaster落日飛車",
+          "score": 0.875,
+          "rank": 0
+        },
+        {
+          "videoId": "CbwYZCga50U",
+          "title": "Sunset Rollercoaster - My Jinji",
+          "channel": "alona chemerys",
+          "score": 0.858,
+          "rank": 2
+        },
+        {
+          "videoId": "tHtmUAyqz9E",
+          "title": "Sunset Rollercoaster - My Jinji（中英字幕）",
+          "channel": "赤腳",
+          "score": 0.717,
+          "rank": 4
+        },
+        {
+          "videoId": "Kmp3xa3v62M",
+          "title": "Sunset Rollercoaster - My Jinji | Audiotree Live",
+          "channel": "Audiotree",
+          "score": 0.475,
+          "rank": 3
+        },
+        {
+          "videoId": "BrF2DQW-vps",
+          "title": "落日飛車 Sunset Rollercoaster – My Jinji (Live from YuChen Studio)",
+          "channel": "CINEMAPHONIC Live Sessions",
+          "score": 0.408,
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "input": "20. 張學友 吻別",
+      "expected": {
+        "artist": "張學友",
+        "title": "吻別",
+        "youtubeIds": ["L3xC-dlVS5c"]
+      },
+      "parsed": {
+        "artist": "張學友",
+        "title": "吻別",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "L3xC-dlVS5c",
+        "title": "吻別",
+        "channel": "Jacky Cheung - Topic",
+        "score": 0.837
+      },
+      "topScore": 0.837,
+      "topCorrect": true,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "L3xC-dlVS5c",
+          "title": "吻別",
+          "channel": "Jacky Cheung - Topic",
+          "score": 0.837,
+          "rank": 4
+        },
+        {
+          "videoId": "mIF-nn_y2_8",
+          "title": "張學友 Jacky Cheung - 吻別",
+          "channel": "音樂無疆界 Music Without Boundaries",
+          "score": 0.771,
+          "rank": 0
+        },
+        {
+          "videoId": "ZRCr3sqePzg",
+          "title": "1993 張學友《吻別》MV 香港完整版 ft. 周海媚",
+          "channel": "張哲生",
+          "score": 0.754,
+          "rank": 2
+        },
+        {
+          "videoId": "yX6qBM6Wskk",
+          "title": "張學友~吻別",
+          "channel": "bowi yi",
+          "score": 0.746,
+          "rank": 3
+        },
+        {
+          "videoId": "k6zmy0yvXB4",
+          "title": "張學友   吻別 無損音樂FLAC 歌詞LYRICS 純享",
+          "channel": "MusicDelta",
+          "score": 0.638,
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "input": "Queen – Bohemian Rhapsody (Official Video Remastered)",
+      "expected": {
+        "artist": "Queen",
+        "title": "Bohemian Rhapsody",
+        "youtubeIds": ["fJ9rUzIMcZQ"]
+      },
+      "parsed": {
+        "artist": "Queen",
+        "title": "Bohemian Rhapsody",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "fJ9rUzIMcZQ",
+        "title": "Queen – Bohemian Rhapsody (Official Video Remastered)",
+        "channel": "Queen Official",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "fJ9rUzIMcZQ",
+          "title": "Queen – Bohemian Rhapsody (Official Video Remastered)",
+          "channel": "Queen Official",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "axAtWjn3MfI",
+          "title": "Queen - Bohemian Rhapsody (with lyrics)",
+          "channel": "ecsl",
+          "score": 0.613,
+          "rank": 4
+        },
+        {
+          "videoId": "vbvyNnw8Qjg",
+          "title": "Queen - Bohemian Rhapsody (Live Aid 1985)",
+          "channel": "Live Aid",
+          "score": 0.513,
+          "rank": 1
+        },
+        {
+          "videoId": "PadKCVBIN94",
+          "title": "Queen - Bohemian Rhapsody 1981 Live Video Full HD",
+          "channel": "NEA ZIXNH",
+          "score": 0.504,
+          "rank": 2
+        },
+        {
+          "videoId": "N0dbGGvsjf8",
+          "title": "Queen - Bohemian Rhapsody (Live at Rock Montreal, 1981) [HD]",
+          "channel": "Vander",
+          "score": 0.496,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "ariana grande - 7 rings",
+      "expected": {
+        "artist": "Ariana Grande",
+        "title": "7 rings",
+        "youtubeIds": ["QYh6mYIJG2Y"]
+      },
+      "parsed": {
+        "artist": "ariana grande",
+        "title": "7 rings",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "QYh6mYIJG2Y",
+        "title": "Ariana Grande - 7 rings (Official Video)",
+        "channel": "ArianaGrandeVevo",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "QYh6mYIJG2Y",
+          "title": "Ariana Grande - 7 rings (Official Video)",
+          "channel": "ArianaGrandeVevo",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "uDAjINEp8H8",
+          "title": "Ariana Grande - 7 rings (Lyrics)",
+          "channel": "7clouds",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "mGocdgWDy2I",
+          "title": "Ariana Grande - 7 Rings (Lyrics)",
+          "channel": "Miracle Music",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "FflfOb4BWCU",
+          "title": "Ariana Grande - 7 rings (Live From The Billboard Music Awards / 2019)",
+          "channel": "ArianaGrandeVevo",
+          "score": 0.613,
+          "rank": 1
+        },
+        {
+          "videoId": "D0ykb30g4s4",
+          "title": "Ariana Grande - 7 rings (Clean - Lyrics)",
+          "channel": "Polar Records",
+          "score": 0.613,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "Taylor Swift - All Too Well (10 Minute Version) (Taylor's Version)",
+      "expected": {
+        "artist": "Taylor Swift",
+        "title": "All Too Well (10 Minute Version) (Taylor's Version)",
+        "youtubeIds": ["sRxrwjOtIag", "aPnqx56V8-0"]
+      },
+      "parsed": {
+        "artist": "Taylor Swift",
+        "title": "All Too Well",
+        "version": "10 Minute Version (Taylor's Version)",
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "aPnqx56V8-0",
+        "title": "All Too Well (10 Minute Version) (Taylor's Version) (From The Vault)",
+        "channel": "Taylor Swift - Topic",
+        "score": 0.854
+      },
+      "topScore": 0.854,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "aPnqx56V8-0",
+          "title": "All Too Well (10 Minute Version) (Taylor's Version) (From The Vault)",
+          "channel": "Taylor Swift - Topic",
+          "score": 0.854,
+          "rank": 2
+        },
+        {
+          "videoId": "sRxrwjOtIag",
+          "title": "All Too Well (10 Minute Version) (Taylor's Version) (From The Vault) (Lyric Video)",
+          "channel": "Taylor Swift",
+          "score": 0.746,
+          "rank": 0
+        },
+        {
+          "videoId": "BZ-rLBkUZf4",
+          "title": "All Too Well (10 Minute Version) (Taylor's Version) (From The Vault) (Lyric Video)",
+          "channel": "Taylor Swift",
+          "score": 0.738,
+          "rank": 1
+        },
+        {
+          "videoId": "dlBW3Jxv0v4",
+          "title": "Taylor Swift - All Too Well (10 Minute Version) (Taylor's Version) (From The Vault) (Lyrics)",
+          "channel": "minminhyung",
+          "score": 0.613,
+          "rank": 4
+        },
+        {
+          "videoId": "tollGa3S0o8",
+          "title": "Taylor Swift - All Too Well: The Short Film",
+          "channel": "Taylor Swift",
+          "score": 0.596,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "The Weeknd Blinding Lights",
+      "expected": {
+        "artist": "The Weeknd",
+        "title": "Blinding Lights",
+        "youtubeIds": ["4NRXx6U8ABQ"]
+      },
+      "parsed": {
+        "artist": "The Weeknd",
+        "title": "Blinding Lights",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "4NRXx6U8ABQ",
+        "title": "The Weeknd - Blinding Lights (Official Video)",
+        "channel": "TheWeekndVEVO",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "4NRXx6U8ABQ",
+          "title": "The Weeknd - Blinding Lights (Official Video)",
+          "channel": "TheWeekndVEVO",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "fHI8X4OXluQ",
+          "title": "The Weeknd - Blinding Lights (Official Audio)",
+          "channel": "TheWeekndVEVO",
+          "score": 0.862,
+          "rank": 1
+        },
+        {
+          "videoId": "XwxLwG2_Sxk",
+          "title": "The Weeknd - Blinding Lights (Lyrics)",
+          "channel": "7clouds",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "BwX8OS4cegU",
+          "title": "The Weeknd - Blinding Lights (Lyrics)",
+          "channel": "7clouds Indie",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "ewfdRy5jfF8",
+          "title": "The Weeknd - Blinding Lights (Live On The 2020 MTV VMAs)",
+          "channel": "TheWeekndVEVO",
+          "score": 0.588,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "Ed Sheeran ft. Justin Bieber - I Don't Care",
+      "expected": {
+        "artist": "Ed Sheeran",
+        "title": "I Don't Care",
+        "youtubeIds": ["y83x7MgzWOA"]
+      },
+      "parsed": {
+        "artist": "Ed Sheeran ft. Justin Bieber",
+        "title": "I Don't Care",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "y83x7MgzWOA",
+        "title": "Ed Sheeran & Justin Bieber - I Don't Care [Official Music Video]",
+        "channel": "Ed Sheeran",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "y83x7MgzWOA",
+          "title": "Ed Sheeran & Justin Bieber - I Don't Care [Official Music Video]",
+          "channel": "Ed Sheeran",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "CCSGelSCPGE",
+          "title": "Ed Sheeran & Justin Bieber - I Don't Care [Official Lyric Video]",
+          "channel": "Ed Sheeran",
+          "score": 0.738,
+          "rank": 1
+        },
+        {
+          "videoId": "72hA5H-AebE",
+          "title": "Ed Sheeran & Justin Bieber - I Don't Care (Sing-along Oficial)",
+          "channel": "Warner Music Brasil",
+          "score": 0.738,
+          "rank": 4
+        },
+        {
+          "videoId": "7xznoYl1ZKE",
+          "title": "Ed Sheeran - I Don't Care (Lyrics) Ft. Justin Bieber",
+          "channel": "Popular Music",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "EipbVFICVGo",
+          "title": "Ed Sheeran & Justin Bieber - I Don't Care (Lyrics)",
+          "channel": "Creative Chaos",
+          "score": 0.621,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "03. Billie Eilish – bad guy",
+      "expected": {
+        "artist": "Billie Eilish",
+        "title": "bad guy",
+        "youtubeIds": ["DyDfgMOUjCI"]
+      },
+      "parsed": {
+        "artist": "Billie Eilish",
+        "title": "bad guy",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "DyDfgMOUjCI",
+        "title": "Billie Eilish - bad guy",
+        "channel": "BillieEilishVEVO",
+        "score": 0.85
+      },
+      "topScore": 0.85,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "DyDfgMOUjCI",
+          "title": "Billie Eilish - bad guy",
+          "channel": "BillieEilishVEVO",
+          "score": 0.85,
+          "rank": 0
+        },
+        {
+          "videoId": "4-TbQnONe_w",
+          "title": "Billie Eilish - bad guy (Lyrics)",
+          "channel": "7clouds",
+          "score": 0.742,
+          "rank": 1
+        },
+        {
+          "videoId": "vlxGlUvC604",
+          "title": "Billie Eilish - bad guy (Lyrics)",
+          "channel": "DopeMusic",
+          "score": 0.733,
+          "rank": 2
+        },
+        {
+          "videoId": "CkrkQmLiIbA",
+          "title": "Billie Eilish  - bad guy",
+          "channel": "SkripchaN New Music TV",
+          "score": 0.717,
+          "rank": 4
+        },
+        {
+          "videoId": "cLVKn4dzA6o",
+          "title": "Billie Eilish - Bad Guy ▎壞人   ▎中文字幕 Lyrics",
+          "channel": "Cicely Hu",
+          "score": 0.6,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "Coldplay Yellow",
+      "expected": {
+        "artist": "Coldplay",
+        "title": "Yellow",
+        "youtubeIds": ["yKNxeF4KMsY"]
+      },
+      "parsed": {
+        "artist": "Coldplay",
+        "title": "Yellow",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "yKNxeF4KMsY",
+        "title": "Coldplay - Yellow (Official Video)",
+        "channel": "Coldplay",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "yKNxeF4KMsY",
+          "title": "Coldplay - Yellow (Official Video)",
+          "channel": "Coldplay",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "WgzS-a0KNpM",
+          "title": "Coldplay - Yellow (Official Video) [4K Remastered]",
+          "channel": "MASTER RJ",
+          "score": 0.871,
+          "rank": 3
+        },
+        {
+          "videoId": "q7mlB-adMBc",
+          "title": "@coldplay - Yellow (Lyrics)",
+          "channel": "Dan Music",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "q25WCo7M4Nw",
+          "title": "Coldplay - Yellow (Lyrics)",
+          "channel": "LyricsZone",
+          "score": 0.613,
+          "rank": 4
+        },
+        {
+          "videoId": "mRP72Ib2e9I",
+          "title": "Coldplay - Yellow (Live in Madrid 2011)",
+          "channel": "Coldplay",
+          "score": 0.604,
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "input": "Daft Punk – Get Lucky (feat. Pharrell Williams & Nile Rodgers)",
+      "expected": {
+        "artist": "Daft Punk",
+        "title": "Get Lucky",
+        "youtubeIds": ["5NV6Rdv1a3I"]
+      },
+      "parsed": {
+        "artist": "Daft Punk",
+        "title": "Get Lucky",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "5NV6Rdv1a3I",
+        "title": "Daft Punk - Get Lucky (Official Audio) ft. Pharrell Williams, Nile Rodgers",
+        "channel": "DaftPunkVEVO",
+        "score": 0.862
+      },
+      "topScore": 0.896,
+      "topCorrect": false,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "CCHdMIEGaaM",
+          "title": "Daft Punk - Get Lucky (Official Video) feat. Pharrell Williams and Nile Rodgers",
+          "channel": "convar HUN",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "5NV6Rdv1a3I",
+          "title": "Daft Punk - Get Lucky (Official Audio) ft. Pharrell Williams, Nile Rodgers",
+          "channel": "DaftPunkVEVO",
+          "score": 0.862,
+          "rank": 1
+        },
+        {
+          "videoId": "DvE7O3bLQgE",
+          "title": "Daft Punk - Get Lucky (Feat. Pharrell Williams)",
+          "channel": "EXPO STORY",
+          "score": 0.754,
+          "rank": 2
+        },
+        {
+          "videoId": "5glDAaCaazc",
+          "title": "Daft Punk - Get Lucky (Lyrics) ft. Pharrell Williams, Nile Rodgers",
+          "channel": "7clouds",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "XPFJOMBmn0E",
+          "title": "Daft Punk : Get Lucky // Grammys Rehearsal (HD)",
+          "channel": "Daft Punk – Archives",
+          "score": 0.588,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "Lady Gaga, Bruno Mars - Die With A Smile",
+      "expected": {
+        "artist": "Lady Gaga",
+        "title": "Die With A Smile",
+        "youtubeIds": ["kPa7bsKwL-c"]
+      },
+      "parsed": {
+        "artist": "Lady Gaga, Bruno Mars",
+        "title": "Die With A Smile",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "kPa7bsKwL-c",
+        "title": "Lady Gaga, Bruno Mars - Die With A Smile (Official Music Video)",
+        "channel": "LadyGagaVEVO",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "kPa7bsKwL-c",
+          "title": "Lady Gaga, Bruno Mars - Die With A Smile (Official Music Video)",
+          "channel": "LadyGagaVEVO",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "kKTWPy1-M68",
+          "title": "Die With A Smile — Bruno Mars & Lady Gaga at Intuit Dome Los Angeles August 16,2024 (FULL)",
+          "channel": "jackieresnick",
+          "score": 0.738,
+          "rank": 4
+        },
+        {
+          "videoId": "zgaCZOQCpp8",
+          "title": "Lady Gaga, Bruno Mars - Die With A Smile (Lyrics)",
+          "channel": "7clouds",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "fnPxkuFIA48",
+          "title": "Lady Gaga, Bruno Mars - Die With A Smile (Live in Las Vegas)",
+          "channel": "Bruno Mars",
+          "score": 0.504,
+          "rank": 2
+        },
+        {
+          "videoId": "1--pwdu-eJE",
+          "title": "Die With A Smile - Lady Gaga, Bruno Mars (Karaoke Songs With Lyrics -  Original Key)",
+          "channel": "Musisi Karaoke",
+          "score": 0.371,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "Imagine Dragons - Believer 🔥🔥",
+      "expected": {
+        "artist": "Imagine Dragons",
+        "title": "Believer",
+        "youtubeIds": ["7wtfhZwyrcc"]
+      },
+      "parsed": {
+        "artist": "Imagine Dragons",
+        "title": "Believer",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "7wtfhZwyrcc",
+        "title": "Imagine Dragons - Believer (Official Music Video)",
+        "channel": "ImagineDragonsVEVO",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "7wtfhZwyrcc",
+          "title": "Imagine Dragons - Believer (Official Music Video)",
+          "channel": "ImagineDragonsVEVO",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "IhP3J0j9JmY",
+          "title": "Imagine Dragons - Believer (Audio)",
+          "channel": "ImagineDragonsVEVO",
+          "score": 0.837,
+          "rank": 4
+        },
+        {
+          "videoId": "W0DM5lcj6mw",
+          "title": "Imagine Dragons - Believer (Lyrics)",
+          "channel": "7clouds",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "o0LydWpBQts",
+          "title": "Imagine Dragons - Believer (Lyrics)",
+          "channel": "7clouds Rock",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "4xqo7D2k8HM",
+          "title": "Imagine Dragons - Believer (Live in Vegas)",
+          "channel": "ImagineDragons",
+          "score": 0.596,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "鬍子男dism - Vintage",
+      "expected": {
+        "artist": "Official髭男dism",
+        "title": "Vintage",
+        "youtubeIds": ["cMLTX2FClxw"]
+      },
+      "parsed": {
+        "artist": "鬍子男dism",
+        "title": "Vintage",
+        "version": null,
+        "confidence": 0.8
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "cMLTX2FClxw",
+        "title": "Official髭男dism - ビンテージ［Official Video］",
+        "channel": "Official髭男dism",
+        "score": 0.521
+      },
+      "topScore": 0.521,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "cMLTX2FClxw",
+          "title": "Official髭男dism - ビンテージ［Official Video］",
+          "channel": "Official髭男dism",
+          "score": 0.521,
+          "rank": 0
+        },
+        {
+          "videoId": "alsC7tpNprA",
+          "title": "[한글자막]Official 髭男 dism - ビンテージ (vintage) live / 오피셜히게단디즘 - 빈티지 라이브 ",
+          "channel": "Mm",
+          "score": 0.513,
+          "rank": 1
+        },
+        {
+          "videoId": "K1W3tgM2Bhg",
+          "title": "그렇게 하루하루를 쌓아가자🖼️ : 오피셜히게단디즘(Official髭男dism) - 빈티지(ビンテージ, Vintage) [가사/해석/발음]",
+          "channel": "한본어 하는 고양이",
+          "score": 0.379,
+          "rank": 2
+        },
+        {
+          "videoId": "7JJB7Yir9lI",
+          "title": "ビンテージ (ONLINE LIVE 2020 - Arena Travelers -)",
+          "channel": "OFFICIAL HIGE DANDISM - Topic",
+          "score": 0.283,
+          "rank": 3
+        },
+        {
+          "videoId": "kXjgC3v53C8",
+          "title": "Official髭男dism - ビンテージ [KAN/ROM/ENG Color-coded Lyrics]",
+          "channel": "Pop Vibes ♪",
+          "score": 0.238,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "椎名林檎 丸ノ内サディスティック",
+      "expected": {
+        "artist": "椎名林檎",
+        "title": "丸ノ内サディスティック",
+        "youtubeIds": ["4tlUwgtgdZA"]
+      },
+      "parsed": {
+        "artist": "椎名林檎",
+        "title": "丸ノ内サディスティック",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "4tlUwgtgdZA",
+        "title": "Marunouchi Sadistic",
+        "channel": "Sheena Ringo - Topic",
+        "score": 0.871
+      },
+      "topScore": 0.871,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "4tlUwgtgdZA",
+          "title": "Marunouchi Sadistic",
+          "channel": "Sheena Ringo - Topic",
+          "score": 0.871,
+          "rank": 0
+        },
+        {
+          "videoId": "y07DFL9xE4Y",
+          "title": "Marunouchi Sadistic",
+          "channel": "Sheena Ringo - Topic",
+          "score": 0.854,
+          "rank": 2
+        },
+        {
+          "videoId": "Sy_08-HcR3Y",
+          "title": "丸の内サディスティック - 椎名林檎（フル）",
+          "channel": "high_note Music Lounge",
+          "score": 0.688,
+          "rank": 1
+        },
+        {
+          "videoId": "i9I55MZLYYY",
+          "title": "東京事変 - 幕ノ内サディスティック",
+          "channel": "TokyoIncidentsVEVO",
+          "score": 0.6,
+          "rank": 4
+        },
+        {
+          "videoId": "6vSXA52L_cw",
+          "title": "丸の内サディステック",
+          "channel": "isfe",
+          "score": 0.346,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "03:15 YOASOBI「夜に駆ける」Official MV",
+      "expected": {
+        "artist": "YOASOBI",
+        "title": "夜に駆ける",
+        "youtubeIds": ["x8VYWazR5mE"]
+      },
+      "parsed": {
+        "artist": "YOASOBI",
+        "title": "夜に駆ける",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "x8VYWazR5mE",
+        "title": "YOASOBI「夜に駆ける」 Official Music Video",
+        "channel": "YOASOBI",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "x8VYWazR5mE",
+          "title": "YOASOBI「夜に駆ける」 Official Music Video",
+          "channel": "YOASOBI",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "by4SYYWlhEs",
+          "title": "夜に駆ける",
+          "channel": "YOASOBI - Topic",
+          "score": 0.862,
+          "rank": 1
+        },
+        {
+          "videoId": "_ZtBv0hTm1w",
+          "title": "YOASOBI「夜に駆ける」 from 『ROCK IN JAPAN FESTIVAL 2022』2022.8.06@千葉市蘇我スポーツ公園",
+          "channel": "YOASOBI",
+          "score": 0.846,
+          "rank": 3
+        },
+        {
+          "videoId": "j1hft9Wjq9U",
+          "title": "YOASOBI - 夜に駆ける / THE HOME TAKE",
+          "channel": "THE FIRST TAKE",
+          "score": 0.754,
+          "rank": 2
+        },
+        {
+          "videoId": "GEIf9Dp6GgQ",
+          "title": "YOASOBI 夜に駆ける",
+          "channel": "coco mirai",
+          "score": 0.738,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "米津玄師 Lemon",
+      "expected": {
+        "artist": "米津玄師",
+        "title": "Lemon",
+        "youtubeIds": ["SX_ViT4Ra7k"]
+      },
+      "parsed": {
+        "artist": "米津玄師",
+        "title": "Lemon",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "SX_ViT4Ra7k",
+        "title": "米津玄師  Kenshi Yonezu  - Lemon",
+        "channel": "Kenshi Yonezu  米津玄師",
+        "score": 0.871
+      },
+      "topScore": 0.871,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "SX_ViT4Ra7k",
+          "title": "米津玄師  Kenshi Yonezu  - Lemon",
+          "channel": "Kenshi Yonezu  米津玄師",
+          "score": 0.871,
+          "rank": 0
+        },
+        {
+          "videoId": "Kl5G4bAwpOg",
+          "title": "Lemon - 米津玄師｜歌詞あり",
+          "channel": "J -KARAOKE",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "Hn0IiJlBV8Y",
+          "title": "Kenshi Yonezu - Lemon  (Live)   Music Video 10億回記念 🍋  Celebrating 1 Billion Views",
+          "channel": "Kenshi Yonezu  米津玄師",
+          "score": 0.613,
+          "rank": 1
+        },
+        {
+          "videoId": "wYgApqs4UYc",
+          "title": "《非自然死亡-法醫女王》》主题曲-《Lemon》米津玄师【中日字幕】",
+          "channel": "林昶志",
+          "score": 0.613,
+          "rank": 4
+        },
+        {
+          "videoId": "if3sdCLhS1A",
+          "title": "Lemon(檸檬) - 米津玄師 2023 TOUR 空想【中日字幕】",
+          "channel": "米津玄師",
+          "score": 0.479,
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "input": "Aimer - 残響散歌",
+      "expected": {
+        "artist": "Aimer",
+        "title": "残響散歌",
+        "youtubeIds": ["tLQLa6lM3Us"]
+      },
+      "parsed": {
+        "artist": "Aimer",
+        "title": "残響散歌",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "tLQLa6lM3Us",
+        "title": "Aimer「Zankyosanka」MUSIC VIDEO（Demon Slayer:Kimetsu no Yaiba Entertainment District Arc Theme Song）",
+        "channel": "Aimer Official YouTube Channel",
+        "score": 0.837
+      },
+      "topScore": 0.846,
+      "topCorrect": false,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "C4zhfOcyhro",
+          "title": "「残響散歌」from Aimer 10th Anniversary Final \"Cycle de 10 ans\"（2022.10.16大阪城ホール）",
+          "channel": "Aimer Official YouTube Channel",
+          "score": 0.846,
+          "rank": 3
+        },
+        {
+          "videoId": "tLQLa6lM3Us",
+          "title": "Aimer「Zankyosanka」MUSIC VIDEO（Demon Slayer:Kimetsu no Yaiba Entertainment District Arc Theme Song）",
+          "channel": "Aimer Official YouTube Channel",
+          "score": 0.837,
+          "rank": 0
+        },
+        {
+          "videoId": "TRzfok1iOVI",
+          "title": "Aimer-残響散歌｜SACRA Music Fes 2022",
+          "channel": "NoName",
+          "score": 0.738,
+          "rank": 4
+        },
+        {
+          "videoId": "7ZeMWQ1trQM",
+          "title": "「残響散歌 - Aimer」鬼滅之刃:遊郭篇 OP 完整版【中日歌詞】",
+          "channel": "oOREMEMBEROo",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "bnzPJhW9XQg",
+          "title": "Aimer - 残響散歌 / THE FIRST TAKE",
+          "channel": "THE FIRST TAKE",
+          "score": 0.513,
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "input": "宇多田光 First Love",
+      "expected": {
+        "artist": "宇多田ヒカル",
+        "title": "First Love",
+        "youtubeIds": ["o1sUaVJUeB0"]
+      },
+      "parsed": {
+        "artist": "宇多田光",
+        "title": "First Love",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "o1sUaVJUeB0",
+        "title": "宇多田ヒカル - First Love",
+        "channel": "HikaruUtadaVEVO",
+        "score": 0.871
+      },
+      "topScore": 0.871,
+      "topCorrect": true,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "o1sUaVJUeB0",
+          "title": "宇多田ヒカル - First Love",
+          "channel": "HikaruUtadaVEVO",
+          "score": 0.871,
+          "rank": 0
+        },
+        {
+          "videoId": "jhrhHtFfIgs",
+          "title": "Hikaru Utada - First Love | The Netflix Series \"First Love\" \"初恋\"",
+          "channel": "LyricsZone",
+          "score": 0.738,
+          "rank": 4
+        },
+        {
+          "videoId": "2e4YLywLmVk",
+          "title": "First Love   宇多田  ヒカル【中.日文平假動態歌詞】",
+          "channel": "Una Music",
+          "score": 0.646,
+          "rank": 0
+        },
+        {
+          "videoId": "zWj1afeU--E",
+          "title": "First Love 初戀-大人版／繁體中文／日文／歌詞／字幕／宇多田光／Netflix Japan／中日歌詞",
+          "channel": "geobabaher",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "AWkmkvM5WHs",
+          "title": "宇多田光-First Love(日劇:\"魔女的條件\"主題曲) lyrics",
+          "channel": "小諄",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "qhSSyLFBzjo",
+          "title": "宇多田光- first love 台灣史上銷量最佳東洋專輯【中文/ 羅馬 歌詞】",
+          "channel": "深夜小夜燈",
+          "score": 0.613,
+          "rank": 4
+        },
+        {
+          "videoId": "rRhfpdyvQ5Y",
+          "title": "宇多田ヒカル「First Love」(HIKARU UTADA SCIENCE FICTION TOUR 2024)",
+          "channel": "Hikaru Utada",
+          "score": 0.596,
+          "rank": 3
+        },
+        {
+          "videoId": "Fd78zMXdRx0",
+          "title": "宇多田ヒカル / First Love(Covered by コバソロ & YUJEONG & SOYEON from LABOUM)",
+          "channel": "kobasolo",
+          "score": 0.513,
+          "rank": 1
+        },
+        {
+          "videoId": "iBUV7dxGhno",
+          "title": "宇多田ヒカル - First Love / THE FIRST TAKE",
+          "channel": "THE FIRST TAKE",
+          "score": 0.504,
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "input": "King Gnu 白日",
+      "expected": {
+        "artist": "King Gnu",
+        "title": "白日",
+        "youtubeIds": ["ony539T074w"]
+      },
+      "parsed": {
+        "artist": "King Gnu",
+        "title": "白日",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "ony539T074w",
+        "title": "King Gnu - 白日",
+        "channel": "King Gnu official YouTube channel",
+        "score": 0.871
+      },
+      "topScore": 0.871,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "ony539T074w",
+          "title": "King Gnu - 白日",
+          "channel": "King Gnu official YouTube channel",
+          "score": 0.871,
+          "rank": 0
+        },
+        {
+          "videoId": "e9vgor3KShU",
+          "title": "白日【King Gnu】　ライブ",
+          "channel": "Ring Gnu",
+          "score": 0.738,
+          "rank": 4
+        },
+        {
+          "videoId": "_kDx_K5qEi4",
+          "title": "【中文字幕】King Gnu「白日」",
+          "channel": "咲月Satsuki",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "bIbj-5Qe5GI",
+          "title": "눈이여, 하얗게 덮어줘❄️: King Gnu - 백일(白日) [가사/발음/한글 자막/해석]",
+          "channel": "한본어 하는 고양이",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "ctQ5mSWV10E",
+          "title": "King Gnu - 白日 (Live Tour 2021 AW Tour Final at YOYOGI NATIONAL STADIUM FIRST GYMNASIUM)",
+          "channel": "King Gnu official YouTube channel",
+          "score": 0.613,
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "input": "Ado うっせぇわ",
+      "expected": {
+        "artist": "Ado",
+        "title": "うっせぇわ",
+        "youtubeIds": ["Qp3b-RXtz4w"]
+      },
+      "parsed": {
+        "artist": "Ado",
+        "title": "うっせぇわ",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "Qp3b-RXtz4w",
+        "title": "【Ado】うっせぇわ",
+        "channel": "Ado",
+        "score": 0.871
+      },
+      "topScore": 0.871,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "Qp3b-RXtz4w",
+          "title": "【Ado】うっせぇわ",
+          "channel": "Ado",
+          "score": 0.871,
+          "rank": 0
+        },
+        {
+          "videoId": "8dnjqzodjgo",
+          "title": "【LIVE映像】うっせぇわ　喜劇〜カムパネルラ〜蜃気楼〜マーズ【Ado】",
+          "channel": "Ado",
+          "score": 0.854,
+          "rank": 2
+        },
+        {
+          "videoId": "Kk39oOX78qM",
+          "title": "《Ado》うっせぇわ(中、日、羅歌詞)",
+          "channel": "Sumire chann",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "ujyJRxAKpVE",
+          "title": "Ado - うっせぇわ / THE FIRST TAKE",
+          "channel": "THE FIRST TAKE",
+          "score": 0.513,
+          "rank": 1
+        },
+        {
+          "videoId": "-Ha4HOq6C84",
+          "title": "【Ado】Usseewa (Live Performans)",
+          "channel": "Violet",
+          "score": 0.488,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "ヨルシカ - ただ君に晴れ",
+      "expected": {
+        "artist": "ヨルシカ",
+        "title": "ただ君に晴れ",
+        "youtubeIds": ["-VKIqrvVOpo"]
+      },
+      "parsed": {
+        "artist": "ヨルシカ",
+        "title": "ただ君に晴れ",
+        "version": null,
+        "confidence": 0.9
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "-VKIqrvVOpo",
+        "title": "ヨルシカ - ただ君に晴れ (MUSIC VIDEO)",
+        "channel": "ヨルシカ / n-buna Official",
+        "score": 0.871
+      },
+      "topScore": 0.871,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "-VKIqrvVOpo",
+          "title": "ヨルシカ - ただ君に晴れ (MUSIC VIDEO)",
+          "channel": "ヨルシカ / n-buna Official",
+          "score": 0.871,
+          "rank": 0
+        },
+        {
+          "videoId": "jLbsE9muACw",
+          "title": "【ニコカラ】ただ君に晴れ《ヨルシカ》(On Vocal)",
+          "channel": "ぺるたん♫ニコカラ チャンネル",
+          "score": 0.754,
+          "rank": 2
+        },
+        {
+          "videoId": "DZwISSDUTZI",
+          "title": "ただ君に晴れ - ヨルシカ 歌詞付き フル",
+          "channel": "high_note Music Lounge",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "w_8D4PRKt9I",
+          "title": "[한글자막] ヨルシカ - ただ君に晴れ(그저 네게 맑아라) Live",
+          "channel": "Luminite",
+          "score": 0.513,
+          "rank": 1
+        },
+        {
+          "videoId": "Ciea1ARtPzg",
+          "title": "요루시카 - 그저 네게 맑아라(ただ君に晴れ) [가사/발음/해석]",
+          "channel": "지구의 가사집 [J-POP]",
+          "score": 0.363,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "Mrs. GREEN APPLE ケセラセラ",
+      "expected": {
+        "artist": "Mrs. GREEN APPLE",
+        "title": "ケセラセラ",
+        "youtubeIds": ["Jy-QS27q7lA"]
+      },
+      "parsed": {
+        "artist": "Mrs. GREEN APPLE",
+        "title": "ケセラセラ",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "Jy-QS27q7lA",
+        "title": "Mrs. GREEN APPLE「ケセラセラ」Official Music Video",
+        "channel": "Mrs. GREEN APPLE",
+        "score": 0.792
+      },
+      "topScore": 0.792,
+      "topCorrect": true,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "Jy-QS27q7lA",
+          "title": "Mrs. GREEN APPLE「ケセラセラ」Official Music Video",
+          "channel": "Mrs. GREEN APPLE",
+          "score": 0.792,
+          "rank": 0
+        },
+        {
+          "videoId": "Jjojd47bu-s",
+          "title": "Mrs. GREEN APPLE presents『CEREMONY』 [Mrs. GREEN APPLE / ケセラセラ]",
+          "channel": "Mrs. GREEN APPLE",
+          "score": 0.75,
+          "rank": 2
+        },
+        {
+          "videoId": "74ENY-64XWs",
+          "title": "Mrs. GREEN APPLE 「ケセラセラ」 テレビミセスver. 音声のみ 2026/7/6放送",
+          "channel": "おしり",
+          "score": 0.717,
+          "rank": 4
+        },
+        {
+          "videoId": "kKJTkduM1Bo",
+          "title": "ケセラセラ - Mrs. GREEN APPLE【日本語字幕/歌詞】",
+          "channel": "Latte",
+          "score": 0.683,
+          "rank": 3
+        },
+        {
+          "videoId": "H0L3EyDU_Mo",
+          "title": "🚀 #ケセラセラ from ZENJIN MITO TO WELTRAUM🪐#MrsGREENAPPLE #ゼンジン未到とヴェルトラウム",
+          "channel": "Mrs. GREEN APPLE",
+          "score": 0.642,
+          "rank": 0
+        },
+        {
+          "videoId": "hTGRjJZkOpw",
+          "title": "Mrs. GREEN APPLE 「ケセラセラ」(Que sera sera) Sub-Español",
+          "channel": "Yoshii",
+          "score": 0.617,
+          "rank": 1
+        },
+        {
+          "videoId": "i1wofkI11g8",
+          "title": "Mrs. GREEN APPLE – ケセラセラ(第65回 輝く！日本レコード大賞受賞曲)【LIVE from “Atlantis”】",
+          "channel": "Mrs. GREEN APPLE",
+          "score": 0.508,
+          "rank": 1
+        },
+        {
+          "videoId": "HeXl_FqJUOk",
+          "title": "Mrs. GREEN APPLE - 01. ケセラセラ from Studio Session Live #2",
+          "channel": "Mrs. GREEN APPLE",
+          "score": 0.5,
+          "rank": 2
+        },
+        {
+          "videoId": "mnQhQfQkoXM",
+          "title": "Mrs. GREEN APPLE – ケセラセラ 【LIVE “NOAH no HAKOBUNE” on WOWOWプラス】",
+          "channel": "Mrs. GREEN APPLE",
+          "score": 0.483,
+          "rank": 4
+        },
+        {
+          "videoId": "QjrkrVmC-8M",
+          "title": "Mrs. GREEN APPLE「ライラック」Official Music Video",
+          "channel": "Mrs. GREEN APPLE",
+          "score": 0.392,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "金泰亨 Love me again",
+      "expected": {
+        "artist": "金泰亨",
+        "title": "Love Me Again",
+        "youtubeIds": ["HYzyRHAHJl8"]
+      },
+      "parsed": {
+        "artist": "金泰亨",
+        "title": "Love me again",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "HYzyRHAHJl8",
+        "title": "V 'Love Me Again' Official MV",
+        "channel": "HYBE LABELS",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "HYzyRHAHJl8",
+          "title": "V 'Love Me Again' Official MV",
+          "channel": "HYBE LABELS",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "HJYzQhQaKWI",
+          "title": "V 'Love Me Again' @ NAVER NPOP",
+          "channel": "BANGTANTV",
+          "score": 0.763,
+          "rank": 1
+        },
+        {
+          "videoId": "r2rZXrsBAfE",
+          "title": "뷔(V) 'Love Me Again' Band Session",
+          "channel": "BANGTANTV",
+          "score": 0.754,
+          "rank": 2
+        },
+        {
+          "videoId": "vnqnl1wLW-M",
+          "title": "Love Me Again (中文歌詞) 防彈少年團 BTS V Taehyung 金泰亨 MV Layover 中字 #김태형 #뷔",
+          "channel": "好萊塢大嘴巴",
+          "score": 0.621,
+          "rank": 3
+        },
+        {
+          "videoId": "pkZYQVkb2Po",
+          "title": "V Love Me Again Easy Lyrics",
+          "channel": "peachies",
+          "score": 0.613,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "NewJeans (뉴진스) 'Ditto' Official MV (side A)",
+      "expected": {
+        "artist": "NewJeans",
+        "title": "Ditto",
+        "youtubeIds": ["pSUydWEqKwE"]
+      },
+      "parsed": {
+        "artist": "NewJeans",
+        "title": "Ditto",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "pSUydWEqKwE",
+        "title": "NewJeans (뉴진스) 'Ditto' Official MV (side A)",
+        "channel": "HYBE LABELS",
+        "score": 0.783
+      },
+      "topScore": 0.783,
+      "topCorrect": true,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "pSUydWEqKwE",
+          "title": "NewJeans (뉴진스) 'Ditto' Official MV (side A)",
+          "channel": "HYBE LABELS",
+          "score": 0.783,
+          "rank": 1
+        },
+        {
+          "videoId": "haCpjUXIhrI",
+          "title": "NewJeans 'Ditto' Lyrics (뉴진스 Ditto 가사) (Color Coded Lyrics)",
+          "channel": "Jaeguchi",
+          "score": 0.725,
+          "rank": 3
+        },
+        {
+          "videoId": "Km71Rr9K-Bw",
+          "title": "NewJeans (뉴진스) 'Ditto' Performance Video",
+          "channel": "NewJeans",
+          "score": 0.683,
+          "rank": 0
+        },
+        {
+          "videoId": "d8_rraDDSOw",
+          "title": "NewJeans - 'Ditto' Dance Practice Mirrored [4K]",
+          "channel": "BLACK CAT",
+          "score": 0.592,
+          "rank": 4
+        },
+        {
+          "videoId": "jUNz-uTF--E",
+          "title": "[단독샷캠4K] 뉴진스 'Ditto' 단독샷 별도녹화│NewJeans ONE TAKE STAGE @SBS Inkigayo 230115",
+          "channel": "SBSKPOP X INKIGAYO",
+          "score": 0.483,
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "input": "BTS 防彈少年團 - Dynamite",
+      "expected": {
+        "artist": "BTS",
+        "title": "Dynamite",
+        "youtubeIds": ["gdZLi9oWNZg"]
+      },
+      "parsed": {
+        "artist": "BTS",
+        "title": "Dynamite",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "BflFNMl_UWY",
+        "title": "BTS (방탄소년단) 'Dynamite' Official MV (Choreography ver.)",
+        "channel": "HYBE LABELS",
+        "score": 0.933
+      },
+      "topScore": 0.933,
+      "topCorrect": false,
+      "baselineCorrect": false,
+      "engineCorrect": false,
+      "candidates": [
+        {
+          "videoId": "BflFNMl_UWY",
+          "title": "BTS (방탄소년단) 'Dynamite' Official MV (Choreography ver.)",
+          "channel": "HYBE LABELS",
+          "score": 0.933,
+          "rank": 3
+        },
+        {
+          "videoId": "gdZLi9oWNZg",
+          "title": "BTS (방탄소년단) 'Dynamite' Official MV",
+          "channel": "HYBE LABELS",
+          "score": 0.875,
+          "rank": 0
+        },
+        {
+          "videoId": "e81ad5MpfQ0",
+          "title": "BTS (방탄소년단) 'Dynamite' @ America's Got Talent 2020",
+          "channel": "BANGTANTV",
+          "score": 0.858,
+          "rank": 2
+        },
+        {
+          "videoId": "kK29Q_LpVUw",
+          "title": "BTS - Dynamite (Lyrics)",
+          "channel": "7clouds K-pop",
+          "score": 0.675,
+          "rank": 4
+        },
+        {
+          "videoId": "twMd3e_j1Rg",
+          "title": "🔥 BTS VIRAL 2026 💜 | SWIM, NORMAL, Dynamite, Butter & Best BTS Songs",
+          "channel": "PapaEcha",
+          "score": 0.633,
+          "rank": 4
+        },
+        {
+          "videoId": "fOG2WgG-rlI",
+          "title": "260901 - Dynamite - BTS - LA D1 - 4K 직캠 FANCAM",
+          "channel": "powdrrrpuff",
+          "score": 0.6,
+          "rank": 3
+        },
+        {
+          "videoId": "UCd1wIAmDLU",
+          "title": "261030 BTS - Dynamite live in São Paulo @ Arirang Tour",
+          "channel": "Maria Fernanda",
+          "score": 0.567,
+          "rank": 2
+        },
+        {
+          "videoId": "jWRMXiHhDjc",
+          "title": "BTS (방탄소년단) 'Dynamite' @ 63rd GRAMMY Awards Show",
+          "channel": "BANGTANTV",
+          "score": 0.492,
+          "rank": 1
+        },
+        {
+          "videoId": "Av3cpq5u0Tw",
+          "title": "Satisfying K-pop Foot Stomps Pt 2 | BTS Dynamite Dance Break 🔥 #shorts",
+          "channel": "Megs",
+          "score": 0.417,
+          "rank": 0
+        }
+      ]
+    },
+    {
+      "input": "IU 아이유 - 밤편지",
+      "expected": {
+        "artist": "IU",
+        "title": "밤편지",
+        "youtubeIds": ["BzYnNdJhZQw", "6744glqD6lk"]
+      },
+      "parsed": {
+        "artist": "IU",
+        "title": "밤편지",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "6744glqD6lk",
+        "title": "Through the Night (밤편지)",
+        "channel": "IU - Topic",
+        "score": 0.95
+      },
+      "topScore": 0.95,
+      "topCorrect": true,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "6744glqD6lk",
+          "title": "Through the Night (밤편지)",
+          "channel": "IU - Topic",
+          "score": 0.95,
+          "rank": 3
+        },
+        {
+          "videoId": "BzYnNdJhZQw",
+          "title": "[MV] IU(아이유) _ Through the Night(밤편지)",
+          "channel": "1theK (원더케이)",
+          "score": 0.867,
+          "rank": 1
+        },
+        {
+          "videoId": "EjMTw4xLcBI",
+          "title": "아이유(IU) - 밤편지 [가사/Lyrics]",
+          "channel": "웅키",
+          "score": 0.75,
+          "rank": 0
+        },
+        {
+          "videoId": "2ltiSmgb-Sc",
+          "title": "아이유 - 밤편지 [유희열의 스케치북/You Heeyeol’s Sketchbook] | KBS 200918 방송",
+          "channel": "KBS Kpop",
+          "score": 0.733,
+          "rank": 2
+        },
+        {
+          "videoId": "xEuvug7DUrU",
+          "title": "[1080P][Melon Music Awards 2017] IU - Through The Night + Dear Name [멜론뮤직어워드] 아이유 - 밤편지 + 이름에게",
+          "channel": "IU APINK",
+          "score": 0.483,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "BLACKPINK - 마지막처럼 (AS IF IT'S YOUR LAST)",
+      "expected": {
+        "artist": "BLACKPINK",
+        "title": "마지막처럼",
+        "youtubeIds": ["Amq-qlqbjYA"]
+      },
+      "parsed": {
+        "artist": "BLACKPINK",
+        "title": "마지막처럼",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "Amq-qlqbjYA",
+        "title": "BLACKPINK - '마지막처럼 (AS IF IT'S YOUR LAST)' M/V",
+        "channel": "BLACKPINK",
+        "score": 0.933
+      },
+      "topScore": 0.933,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "Amq-qlqbjYA",
+          "title": "BLACKPINK - '마지막처럼 (AS IF IT'S YOUR LAST)' M/V",
+          "channel": "BLACKPINK",
+          "score": 0.933,
+          "rank": 0
+        },
+        {
+          "videoId": "ZNruZeiForw",
+          "title": "BLACKPINK (블랙핑크) - 마지막처럼 [가사 | Lyrics]",
+          "channel": "슬랴+",
+          "score": 0.725,
+          "rank": 3
+        },
+        {
+          "videoId": "hKUJmA9O6iA",
+          "title": "BLACKPINK - ‘마지막처럼 (AS IF IT’S YOUR LAST)’ DANCE PRACTICE VIDEO",
+          "channel": "BLACKPINK",
+          "score": 0.667,
+          "rank": 2
+        },
+        {
+          "videoId": "RxCoth-_tHs",
+          "title": "[Comeback Stage] BLACKPINK - AS IF IT'S YOUR LAST, 블랙핑크 - 마지막처럼 Show Music core 20170624",
+          "channel": "MBCkpop",
+          "score": 0.617,
+          "rank": 1
+        },
+        {
+          "videoId": "ucrKgXlKfe4",
+          "title": "《EXCITING》 BLACKPINK (블랙핑크) - AS IF IT'S YOUR LAST (마지막처럼) @인기가요 Inkigayo 20170716",
+          "channel": "SBSKPOP X INKIGAYO",
+          "score": 0.592,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "Robyn Fenty - Diamonds",
+      "expected": {
+        "artist": "Rihanna",
+        "title": "Diamonds",
+        "youtubeIds": ["lWA2pjMjpBs"]
+      },
+      "parsed": {
+        "artist": "Robyn Fenty",
+        "title": "Diamonds",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "lWA2pjMjpBs",
+        "title": "Rihanna - Diamonds",
+        "channel": "RihannaVEVO",
+        "score": 0.862
+      },
+      "topScore": 0.862,
+      "topCorrect": true,
+      "baselineCorrect": false,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "lWA2pjMjpBs",
+          "title": "Rihanna - Diamonds",
+          "channel": "RihannaVEVO",
+          "score": 0.862,
+          "rank": 1
+        },
+        {
+          "videoId": "wDda8pPZACk",
+          "title": "Robyn Rihanna Fenty | Diamonds",
+          "channel": "ALI",
+          "score": 0.746,
+          "rank": 3
+        },
+        {
+          "videoId": "xsiZ-3fEDeU",
+          "title": "Robyn R Fenty - Diamonds",
+          "channel": "Sherbeté Andromeda Germanotta",
+          "score": 0.743,
+          "rank": 0
+        },
+        {
+          "videoId": "9kNiodyp3c8",
+          "title": "Diamonds ( Lyrics ) - Rihanna",
+          "channel": "Hit Lyrics",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "kdV7uZ0Okfk",
+          "title": "DIAMONDS (LYRICS)-RIHANNA ",
+          "channel": "@panduu_efx_18",
+          "score": 0.613,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "Lionel Richie Hello",
+      "expected": {
+        "artist": "Lionel Richie",
+        "title": "Hello",
+        "youtubeIds": ["mHONNcZbwDY", "zjbrkbgKH58", "U7Z0qpn_OQs"]
+      },
+      "parsed": {
+        "artist": "Lionel Richie",
+        "title": "Hello",
+        "version": null,
+        "confidence": 0.95
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "zjbrkbgKH58",
+        "title": "Hello",
+        "channel": "Lionel Richie - Topic",
+        "score": 0.854
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "mHONNcZbwDY",
+          "title": "Lionel Richie - Hello (Official Music Video)",
+          "channel": "LionelRichieVEVO",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "zjbrkbgKH58",
+          "title": "Hello",
+          "channel": "Lionel Richie - Topic",
+          "score": 0.854,
+          "rank": 2
+        },
+        {
+          "videoId": "U7Z0qpn_OQs",
+          "title": "Lionel Richie - Hello (Official Audio)",
+          "channel": "Bakos Attila",
+          "score": 0.837,
+          "rank": 4
+        },
+        {
+          "videoId": "Axx9IMdL4jc",
+          "title": "HELLO -  LIONEL RICHIE lyrics (HD)",
+          "channel": "Milabel Ranque",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "pmESue0cnpo",
+          "title": "Lionel Richie - Hello (Live) (2007) (HD)",
+          "channel": "Fabian Leo Remonte",
+          "score": 0.496,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "Billie Eilish - bad guy (with Justin Bieber) remix",
+      "expected": {
+        "artist": "Billie Eilish",
+        "title": "bad guy (with Justin Bieber)",
+        "youtubeIds": ["eoiWhRo3A7w", "2pnXjQCegVc"]
+      },
+      "parsed": {
+        "artist": "Billie Eilish",
+        "title": "bad guy (with Justin Bieber)",
+        "version": "remix",
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "llm",
+      "picked": {
+        "videoId": "2pnXjQCegVc",
+        "title": "Billie Eilish - bad guy (with Justin Bieber) [Audio]",
+        "channel": "Billie Eilish",
+        "score": 0.613
+      },
+      "topScore": 0.674,
+      "topCorrect": false,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "4_5xR0lZr8Y",
+          "title": "แปลเพลง bad guy (Remix) - Billie Eilish & Justin Bieber",
+          "channel": "Translate Song Studio",
+          "score": 0.674,
+          "rank": 3
+        },
+        {
+          "videoId": "2pnXjQCegVc",
+          "title": "Billie Eilish - bad guy (with Justin Bieber) [Audio]",
+          "channel": "Billie Eilish",
+          "score": 0.613,
+          "rank": 1
+        },
+        {
+          "videoId": "FuVb6U8glHo",
+          "title": "Billie Eilish & Justin Bieber – ​bad guy (Remix) (Lyrics)",
+          "channel": "extra Music",
+          "score": 0.558,
+          "rank": 2
+        },
+        {
+          "videoId": "eoiWhRo3A7w",
+          "title": "Billie Eilish, Justin Bieber - bad guy",
+          "channel": "eyelafd",
+          "score": 0.449,
+          "rank": 0
+        },
+        {
+          "videoId": "DyDfgMOUjCI",
+          "title": "Billie Eilish - bad guy",
+          "channel": "BillieEilishVEVO",
+          "score": 0.337,
+          "rank": 4
+        }
+      ]
+    },
+    {
+      "input": "告五人 披星帶月的想你",
+      "expected": {
+        "artist": "告五人",
+        "title": "披星戴月的想你",
+        "youtubeIds": ["VpwAq7hiij0"]
+      },
+      "parsed": {
+        "artist": "告五人",
+        "title": "披星戴月的想你",
+        "version": null,
+        "confidence": 0.85
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "VpwAq7hiij0",
+        "title": "告五人 Accusefive 【披星戴月的想你】Official Music Video",
+        "channel": "告五人Accusefive",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "VpwAq7hiij0",
+          "title": "告五人 Accusefive 【披星戴月的想你】Official Music Video",
+          "channel": "告五人Accusefive",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "1ciQkd7z0PM",
+          "title": "〔動力火車/顏志琳〕-告五人《披星戴月的想你》",
+          "channel": "動力火車 Power Station官方專屬頻道",
+          "score": 0.738,
+          "rank": 4
+        },
+        {
+          "videoId": "lSg2ajAqAug",
+          "title": "告五人 Accusefive / 披星戴月的想你【歌詞】",
+          "channel": "HISMUSICS",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "o-9hJ5RhRlw",
+          "title": "告五人 - 披星戴月的想你『我會披星戴月的想你』【動態歌詞Lyrics】",
+          "channel": "Dream Music Station",
+          "score": 0.629,
+          "rank": 2
+        },
+        {
+          "videoId": "nmcLr4jIDIc",
+          "title": "【告五人】披星戴月地想你 KTV伴奏",
+          "channel": "inmusic K",
+          "score": 0.371,
+          "rank": 3
+        }
+      ]
+    },
+    {
+      "input": "稻香",
+      "expected": {
+        "artist": "周杰倫",
+        "title": "稻香",
+        "youtubeIds": ["sHD_z90ZKV0"]
+      },
+      "parsed": {
+        "artist": "周杰倫",
+        "title": "稻香",
+        "version": null,
+        "confidence": 0.7
+      },
+      "parsedOk": true,
+      "status": "matched",
+      "decidedBy": "rule",
+      "picked": {
+        "videoId": "sHD_z90ZKV0",
+        "title": "周杰倫 Jay Chou【稻香 Rice Field】-Official Music Video",
+        "channel": "周杰倫 Jay Chou",
+        "score": 0.896
+      },
+      "topScore": 0.896,
+      "topCorrect": true,
+      "baselineCorrect": true,
+      "engineCorrect": true,
+      "candidates": [
+        {
+          "videoId": "sHD_z90ZKV0",
+          "title": "周杰倫 Jay Chou【稻香 Rice Field】-Official Music Video",
+          "channel": "周杰倫 Jay Chou",
+          "score": 0.896,
+          "rank": 0
+        },
+        {
+          "videoId": "4dIiSXT8oYk",
+          "title": "周杰倫 JAY CHOU & 五月天 MAYDAY【稻香 搖滾版】",
+          "channel": "周杰倫 Jay Chou",
+          "score": 0.837,
+          "rank": 4
+        },
+        {
+          "videoId": "lKjI9ehi3A4",
+          "title": "周杰倫-稻香 Rice Aroma (Jay Chou) HQ 高品质",
+          "channel": "fgamefgame",
+          "score": 0.746,
+          "rank": 3
+        },
+        {
+          "videoId": "gCKiA_P9kRw",
+          "title": "周杰倫 稻香 歌詞",
+          "channel": "龔子歆",
+          "score": 0.638,
+          "rank": 1
+        },
+        {
+          "videoId": "IgpAUdCPKK8",
+          "title": "【稻香 Rice Field】周杰倫 Jay Chou《歌詞》",
+          "channel": "kiki lyrics",
+          "score": 0.629,
+          "rank": 2
+        }
+      ]
+    }
+  ]
+}
