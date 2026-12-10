@@ -90,3 +90,43 @@ test('a long list renders only the rows near the screen, and the keyboard still 
   await expect(row1).toBeInViewport();
   expect(await rows.count()).toBeLessThan(45);
 });
+
+test('a screenshot pasted with ⌘V / Ctrl+V becomes a job', async ({ page, request }) => {
+  const run = await runId(request);
+  await signIn(page);
+  // The paste listener is attached once React has hydrated the form
+  await page.waitForFunction(() => {
+    const box = document.querySelector('#playlist-text');
+    return !!box && Object.keys(box).some((k) => k.startsWith('__reactFiber'));
+  });
+  // What the system screenshot tool puts on the clipboard: an image file, no text
+  // The run id is drawn in, so the image (and its exact-match cache entry) is new every run
+  await page.evaluate(async (run) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 300;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#121212';
+    ctx.fillRect(0, 0, 400, 300);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(`1  晴天  周杰倫  ${run}`, 20, 40);
+    const blob = await new Promise<Blob>((resolve) =>
+      canvas.toBlob((b) => resolve(b!), 'image/png'),
+    );
+    const data = new DataTransfer();
+    data.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+    document.body.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, run);
+
+  await expect(page.getByRole('img', { name: '截圖 1：image.png' })).toBeVisible();
+  await expect(page.getByText('1 / 3 張截圖')).toBeVisible();
+  // The text box steps aside: the job is made from the screenshot
+  await expect(page.locator('#playlist-text')).toBeDisabled();
+
+  await page.getByRole('button', { name: '開始轉換' }).click();
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
+  await expect(page.getByText(/^pasted one /)).toBeVisible();
+  await expect(page.getByText('2 首歌，已找到 2 首')).toBeVisible();
+});

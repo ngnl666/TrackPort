@@ -75,7 +75,7 @@ function reducer(state: State, action: Action): State {
             ...job.exports,
             [action.target]: saved
               ? { ...saved, error: null }
-              : { playlistUrl: null, exportedAt: null, error: null },
+              : { playlistUrl: null, exportedAt: null, error: null, missing: [] },
           },
         },
         streamAfter: action.cursor,
@@ -87,6 +87,7 @@ function reducer(state: State, action: Action): State {
           added: 0,
           total: 0,
           unavailable: 0,
+          missing: [],
           playlistUrl: saved?.playlistUrl ?? null,
           error: null,
           reauthorize: false,
@@ -128,6 +129,8 @@ function reducer(state: State, action: Action): State {
               exportedAt:
                 event.state === 'done' ? new Date().toISOString() : (saved?.exportedAt ?? null),
               error: event.state === 'failed' ? event.error : null,
+              // A failed export reports what was saved before; running ones the list so far
+              missing: event.missing,
             },
           },
         },

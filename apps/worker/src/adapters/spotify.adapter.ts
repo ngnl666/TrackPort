@@ -25,7 +25,11 @@ export interface SpotifyTrack {
 export interface SpotifyCatalog {
   /** Exact recording lookup by ISRC (from MusicBrainz) */
   byIsrc(isrc: string): Promise<SpotifyTrack[]>;
-  search(artist: string | null, title: string): Promise<SpotifyTrack[]>;
+  /**
+   * fields: `track:"…" artist:"…"`, precise but misses a title with an extra subtitle or an
+   * artist written in another script; plain: "artist title", broader
+   */
+  search(artist: string | null, title: string, mode?: 'fields' | 'plain'): Promise<SpotifyTrack[]>;
 }
 
 /** Everything an export needs from one user's Spotify account */
@@ -98,11 +102,21 @@ export class SpotifyApi implements SpotifyClient {
     return this.searchTracks(`isrc:${isrc.replace(/[^A-Za-z0-9]/g, '')}`);
   }
 
-  async search(artist: string | null, title: string): Promise<SpotifyTrack[]> {
+  async search(
+    artist: string | null,
+    title: string,
+    mode: 'fields' | 'plain' = 'fields',
+  ): Promise<SpotifyTrack[]> {
     const quote = (s: string) => s.replace(/["]/g, ' ').trim();
-    const q = [`track:"${quote(title)}"`, artist ? `artist:"${quote(artist)}"` : '']
-      .filter(Boolean)
-      .join(' ');
+    const q =
+      mode === 'plain'
+        ? [artist, title]
+            .filter(Boolean)
+            .map((s) => quote(s!))
+            .join(' ')
+        : [`track:"${quote(title)}"`, artist ? `artist:"${quote(artist)}"` : '']
+            .filter(Boolean)
+            .join(' ');
     return this.searchTracks(q.slice(0, 250));
   }
 

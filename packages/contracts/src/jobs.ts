@@ -129,6 +129,8 @@ export const PlaylistExport = z.object({
   exportedAt: z.iso.datetime({ offset: true }).nullable(),
   /** Why the last export failed; null after a successful one */
   error: z.string().nullable(),
+  /** Positions (0-based) of songs the last export left out: not on the platform, or refused */
+  missing: z.array(z.number().int().nonnegative()),
 });
 export type PlaylistExport = z.infer<typeof PlaylistExport>;
 
@@ -244,6 +246,8 @@ export const JobEvent = z.discriminatedUnion('type', [
      * Spotify
      */
     unavailable: z.number().int().nonnegative(),
+    /** Positions (0-based) of the songs left out so far; complete in the final event */
+    missing: z.array(z.number().int().nonnegative()),
     playlistUrl: z.url().nullable(),
     error: z.string().nullable(),
     /** The platform's authorization is gone or lacks the scope: connect the account again */

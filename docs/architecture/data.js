@@ -689,7 +689,7 @@ window.ARCH = {
         },
         {
           edge: 'worker-claude',
-          note: '文字交給 Haiku，用 tool use 強制輸出 `{ raw, artist, artist_aliases, title, version, confidence }` 陣列；截圖交給 Sonnet 5.5（最多 3 張，瀏覽器先縮到長邊 2576 px 的 JPEG），因為 Sonnet 5.5 不接受強制 tool，改用 structured outputs 輸出同樣的 JSON，連續捲動的截圖重疊的歌只算一次。兩者都用 Zod 驗證；不合格就重試；解析完立刻刪掉圖片，只留 hash。`artist_aliases` 是歌手的其他名字（金泰亨 → V），只用來在影片標題裡認出歌手。token 用量記到 `llm_calls`。',
+          note: '截圖可以上傳、直接貼上（⌘V／Ctrl+V）或拖進表單。文字交給 Haiku，用 tool use 強制輸出 `{ raw, artist, artist_aliases, title, version, confidence }` 陣列；截圖交給 Sonnet 5.5（最多 3 張，瀏覽器先縮到長邊 2576 px 的 JPEG），因為 Sonnet 5.5 不接受強制 tool，改用 structured outputs 輸出同樣的 JSON，連續捲動的截圖重疊的歌只算一次。兩者都用 Zod 驗證；不合格就重試；解析完立刻刪掉圖片，只留 hash。`artist_aliases` 是歌手的其他名字（金泰亨 → V），只用來在影片標題裡認出歌手。token 用量記到 `llm_calls`。',
         },
         { edge: 'worker-pgUsers', note: '寫入 `job_tracks`，狀態改為 `matching`。' },
         { edge: 'worker-stream', note: '發出「解析完成，共 N 首」事件。' },
@@ -827,7 +827,7 @@ window.ARCH = {
         },
         {
           edge: 'worker-spotify',
-          note: '匯出到 Spotify 時才把每首歌對到 Spotify：先查共用對應表，再用 MusicBrainz 給的 ISRC 精確查同一個錄音，最後用歌名 + 歌手搜尋、以同一套規則評分；結果寫回 `platform_mappings`。之後的建清單、去重加歌和 YouTube 共用同一段程式；收到 429 時所有 Spotify 任務一起暫停到 `Retry-After`。',
+          note: '匯出到 Spotify 時才把每首歌對到 Spotify：先查共用對應表，再用 MusicBrainz 給的 ISRC 精確查同一個錄音，接著搜尋（先 `track:` `artist:` 精確欄位，找不到再用「歌手 歌名」與別名放寬，YouTube 影片的頻道名也當成歌手別名），以同一套規則評分；規則沒把握時交給 Claude 仲裁（例如羅馬拼音的 bungeitengoku 就是 文藝天国）。結果寫回 `platform_mappings`。還是找不到的歌記在 `playlist_exports.missing`，頁面逐首列出。之後的建清單、去重加歌和 YouTube 共用同一段程式；收到 429 時所有 Spotify 任務一起暫停到 `Retry-After`。',
         },
         { edge: 'worker-songlink', note: '為每首歌產生跨平台連結。' },
         {
@@ -1085,6 +1085,11 @@ window.ARCH = {
             name: 'error',
             type: 'text?',
             note: '最近一次匯出失敗的原因；失敗時任務回到 `done`，歌曲結果不受影響。',
+          },
+          {
+            name: 'missing',
+            type: 'int[]',
+            note: '最近一次匯出沒加進清單的歌（位置）：Spotify 上找不到，或 YouTube 拒絕的影片。頁面逐首列出，附搜尋連結讓使用者自己補。',
           },
           { name: 'updated_at', type: 'timestamptz' },
         ],

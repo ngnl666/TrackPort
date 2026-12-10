@@ -1,6 +1,6 @@
 # ADR-0009：Spotify 匯出在匯出時才對歌、授權狀態放在 Redis；匯出狀態依平台分表
 
-- 狀態：已採用（程式完成；實際帳號驗證見 ADR-0002）
+- 狀態：已採用（2026-12-10 用真實帳號驗證，見 ADR-0002）
 - 日期：2026-12-10
 
 ## 情境
@@ -28,8 +28,10 @@
 - 每首已確定的歌依序：
   1. 共用對應表 `platform_mappings`（`platform = spotify`）。
   2. MusicBrainz 給標準曲目的 ISRC：`q=isrc:…` 精確找同一個錄音。
-  3. 用歌名 + 歌手搜尋，以 YouTube 候選同一套規則評分；Spotify 的同一個錄音常同時在專輯和單曲上，所以不套「第一名要領先第二名」的規則，第一名過門檻就採用。
-- 找到的答案寫回 `platform_mappings`（不覆蓋使用者或管理者的選擇），下一次匯出同一首歌直接命中。找不到的歌略過，進度顯示「N 首在 Spotify 找不到」。
+  3. 搜尋，以 YouTube 候選同一套規則評分：先用 `track:"…" artist:"…"` 精確欄位；規則不接受時再用「歌手 歌名」不加欄位、歌手別名、歌名別名放寬。YouTube 上選定影片的頻道名（去掉 `- Topic`）也當成歌手別名，因為它常是歌手的原文名字。Spotify 的同一個錄音常同時在專輯和單曲上，所以不套「第一名要領先第二名」的規則，第一名過門檻就採用。
+  4. 有候選但規則沒把握時，交給 Claude 仲裁（和 YouTube 一樣，信心 ≥ 0.7 才採用，算進每日 Claude 預算並記在 `llm_calls`）。跨文字的歌手名（parser 寫成羅馬拼音 bungeitengoku，Spotify 是 文藝天国）、多了英文副標的歌名（客客氣氣 COURTESY）規則判斷不了，Claude 可以。
+- 找到的答案寫回 `platform_mappings`（`source` 是 `rule` 或 `llm`，不覆蓋使用者或管理者的選擇），下一次匯出同一首歌直接命中。
+- 還是找不到的歌記在 `playlist_exports.missing`，任務頁逐首列出，附「到 Spotify 搜尋」連結讓使用者自己補；之後再匯出只補上清單裡沒有的歌。YouTube 拒絕的影片也用同一個欄位列出。
 
 ### 匯出
 
@@ -41,7 +43,7 @@
 ## 後果
 
 - 測試：adapter 單元測試（ISRC 查詢、分頁讀清單、401 換 token 一次、429 暫停所有任務、`QUOTA_EXCEEDED` 與 403 停止）；e2e 用假的 Spotify 帳號驗證白名單、PKCE 與 callback 沒有 cookie 的完整連結流程、別的 session 領不到 token、ISRC → 搜尋 → 找不到的匯出結果、建立回應遺失加上加歌後 503 仍然只有一個清單且每首一次、429 暫停後完成。
-- 尚未用真的 Spotify 帳號驗證：需要使用者在 Developer Dashboard 建立 app（見 README）。結果寫進 ADR-0002。
+- 第一次用真實帳號匯出 10 首：7 首加入、3 首找不到。查下來不是 Spotify 沒有，而是對歌太嚴格（羅馬拼音的歌手名、多了英文副標的歌名），因此加上放寬搜尋、頻道名當別名與 Claude 仲裁，並把找不到的歌列給使用者看。
 - 本機要用 `127.0.0.1` 當 redirect URI；正式環境用 `https://api.<domain>/auth/spotify/callback`。
 - Spotify 沒有「不公開」：選「不公開」的清單在 Spotify 會是私人清單。
 - 每次匯出重試都會重新對一次歌，但對到的歌已寫回對應表，重試只會重查 Spotify 上找不到的那幾首。

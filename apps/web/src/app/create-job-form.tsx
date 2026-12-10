@@ -1,7 +1,15 @@
 'use client';
 
 import { LIMITS, parsePlaylistLink, UNSUPPORTED_PLAYLIST_MESSAGE } from '@trackport/contracts';
-import { useActionState, useEffect, useState, useTransition, type FormEvent } from 'react';
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
 import { shrinkImage } from '@/lib/shrink-image';
 import { createJob, type CreateJobState } from './actions';
 
@@ -31,6 +39,7 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
   const [shots, setShots] = useState<Shot[]>([]);
   const [shrinking, setShrinking] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const lines = text.split('\n').filter((l) => l.trim() !== '').length;
   const playlist = parsePlaylistLink(text);
@@ -42,11 +51,12 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
   // Free the preview URLs when the shots change or the form goes away
   useEffect(() => () => shots.forEach((s) => URL.revokeObjectURL(s.preview)), [shots]);
 
-  async function addFiles(files: FileList | null) {
-    if (!files?.length) return;
+  async function addFiles(input: FileList | File[] | null) {
+    const files = [...(input ?? [])].filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
     setImageError(null);
     const room = LIMITS.maxScreenshotsPerJob - shots.length;
-    const picked = [...files].filter((f) => f.type.startsWith('image/')).slice(0, room);
+    const picked = files.slice(0, room);
     if (files.length > room) setImageError(`一次最多 ${LIMITS.maxScreenshotsPerJob} 張截圖`);
     setShrinking(true);
     try {
@@ -65,6 +75,38 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
     }
   }
 
+  // A screenshot pasted anywhere on the page (⌘V / Ctrl+V), e.g. straight from the system's
+  // screenshot tool. Pastes without an image (text into the box) behave as usual. The listener
+  // lives on window, so it calls the latest addFiles through a ref (it reads shots.length)
+  const addFilesRef = useRef(addFiles);
+  useEffect(() => {
+    addFilesRef.current = addFiles;
+  });
+  useEffect(() => {
+    if (disabled) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+      if (images.length === 0) return;
+      e.preventDefault();
+      void addFilesRef.current(images);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [disabled]);
+
+  /** Screenshots dragged onto the form */
+  function onDragOver(e: DragEvent<HTMLFormElement>) {
+    if (busy || ![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault();
+    setDragging(true);
+  }
+  function onDrop(e: DragEvent<HTMLFormElement>) {
+    if (busy || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    setDragging(false);
+    void addFiles(e.dataTransfer.files);
+  }
+
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     if (!usingShots) return; // a plain form post with the text
     e.preventDefault();
@@ -75,7 +117,14 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
   }
 
   return (
-    <form action={formAction} onSubmit={onSubmit} className="flex flex-col gap-3">
+    <form
+      action={formAction}
+      onSubmit={onSubmit}
+      onDragOver={onDragOver}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+      className={`flex flex-col gap-3 rounded-lg ${dragging ? 'outline-2 outline-offset-4 outline-dashed outline-foreground/40' : ''}`}
+    >
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <label htmlFor="playlist-text" className="text-sm font-medium">
         貼上歌單
@@ -108,6 +157,11 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
           />
           {shrinking ? '處理圖片中…' : `或上傳歌單截圖（最多 ${LIMITS.maxScreenshotsPerJob} 張）`}
         </label>
+        {!usingShots && (
+          <p className="text-xs text-muted">
+            也可以直接貼上截圖（<kbd>⌘</kbd> <kbd>V</kbd>／<kbd>Ctrl</kbd> <kbd>V</kbd>）或拖進來。
+          </p>
+        )}
         {usingShots && (
           <>
             <ul className="flex flex-wrap gap-2" aria-label="已選的截圖">

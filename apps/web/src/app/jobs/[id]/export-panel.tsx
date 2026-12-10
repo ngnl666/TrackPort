@@ -1,6 +1,12 @@
 'use client';
 
-import type { ExportTarget, JobEvent, JobResponse, PlaylistPrivacy } from '@trackport/contracts';
+import type {
+  ExportTarget,
+  JobEvent,
+  JobResponse,
+  JobTrack,
+  PlaylistPrivacy,
+} from '@trackport/contracts';
 import { useState, useTransition } from 'react';
 import { spotifyConnectUrl, youtubeConnectUrl } from '@/lib/api';
 
@@ -17,7 +23,15 @@ interface Platform {
   outcomes: Record<string, { text: string; ok: boolean }>;
   /** Left-out songs, as the progress line explains them */
   unavailable: (n: number) => string;
+  /** Heading of the list of songs the last export left out */
+  missingTitle: (n: number) => string;
+  /** Where to look for a left-out song by hand */
+  searchUrl: (t: JobTrack) => string;
+  searchLabel: string;
 }
+
+/** "artist title", the query a person would type */
+const songQuery = (t: JobTrack) => [t.artist, t.title ?? t.rawText].filter(Boolean).join(' ');
 
 const PLATFORMS: Record<ExportTarget, Platform> = {
   youtube: {
@@ -42,6 +56,10 @@ const PLATFORMS: Record<ExportTarget, Platform> = {
       unavailable: { text: '伺服器尚未開放 YouTube 匯出。', ok: false },
     },
     unavailable: (n) => `（${n} 支影片已無法播放，略過）`,
+    missingTitle: (n) => `${n} 首的影片已無法播放，沒有加入清單：`,
+    searchUrl: (t) =>
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(songQuery(t))}`,
+    searchLabel: '到 YouTube 搜尋',
   },
   spotify: {
     name: 'Spotify',
@@ -69,6 +87,9 @@ const PLATFORMS: Record<ExportTarget, Platform> = {
       unavailable: { text: '伺服器尚未開放 Spotify 匯出。', ok: false },
     },
     unavailable: (n) => `（${n} 首在 Spotify 找不到，略過）`,
+    missingTitle: (n) => `${n} 首在 Spotify 找不到，沒有加入清單：`,
+    searchUrl: (t) => `https://open.spotify.com/search/${encodeURIComponent(songQuery(t))}`,
+    searchLabel: '到 Spotify 搜尋',
   },
 };
 
@@ -146,6 +167,9 @@ function PlatformExport({
             在 {p.name} 開啟
           </a>
         </p>
+      )}
+      {!mine && saved && saved.missing.length > 0 && (
+        <MissingSongs platform={p} tracks={job.tracks} positions={saved.missing} />
       )}
       {children}
 
@@ -226,6 +250,48 @@ function PlatformExport({
         </form>
       )}
     </section>
+  );
+}
+
+/** The songs the last export left out, each with a search link to add it by hand */
+function MissingSongs({
+  platform,
+  tracks,
+  positions,
+}: {
+  platform: Platform;
+  tracks: JobTrack[];
+  positions: number[];
+}) {
+  const missing = positions
+    .map((position) => tracks.find((t) => t.position === position))
+    .filter((t): t is JobTrack => !!t);
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950">
+      <p className="font-medium">{platform.missingTitle(missing.length)}</p>
+      <ul className="flex flex-col gap-1" aria-label={`沒有加入 ${platform.name} 清單的歌`}>
+        {missing.map((t) => (
+          <li key={t.id} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-muted">{t.position + 1}.</span>
+            <span>
+              {t.title ?? t.rawText}
+              {t.artist && <span className="text-muted"> · {t.artist}</span>}
+            </span>
+            <a
+              href={platform.searchUrl(t)}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs underline"
+            >
+              {platform.searchLabel}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted">
+        可以自己搜尋後加進清單；之後再按一次匯出，TrackPort 只會補上還沒有的歌，不會重複加入。
+      </p>
+    </div>
   );
 }
 

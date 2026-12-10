@@ -1,0 +1,1 @@
+ALTER TABLE "playlist_exports" ADD COLUMN "missing" integer[] DEFAULT '{}'::integer[] NOT NULL;

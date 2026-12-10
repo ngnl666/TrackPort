@@ -19,6 +19,7 @@ import {
   CONVERSION_QUEUE,
   EXPORT_QUEUE,
   GOOGLE_TOKENS,
+  SCREENSHOT_PARSER,
   TRACK_PARSER,
   YOUTUBE_CLIENT,
   YOUTUBE_PLAYLISTS,
@@ -76,6 +77,33 @@ const fakeParser = {
         outputTokens: 1,
         costUsd: 0,
         latencyMs: 1,
+      },
+    };
+  },
+};
+
+/** Every screenshot shows the same two songs */
+const fakeScreenshots = {
+  async parseImages(images) {
+    return {
+      tracks: ['Alpha - pasted one', 'Beta - pasted two'].map((raw) => {
+        const [artist, title] = raw.split(' - ');
+        return {
+          raw: `${raw} ${RUN}`,
+          artist,
+          artistAliases: [],
+          title: `${title} ${RUN}`,
+          titleAliases: [],
+          version: null,
+          confidence: 0.95,
+        };
+      }),
+      call: {
+        model: 'claude-sonnet-5-5',
+        inputTokens: 1,
+        outputTokens: 1,
+        costUsd: 0,
+        latencyMs: images.length,
       },
     };
   },
@@ -153,6 +181,15 @@ async function cleanUp(redis) {
   await handle.db
     .delete(canonicalTracks)
     .where(sql`${canonicalTracks.title} ~ ${` ${PREFIX}[0-9a-f]{8}$`}`);
+  // and their hot cache in Redis (normalized keys end in pw + 8 hex characters): left behind,
+  // it would point a later run's songs at canonical rows deleted above
+  let cursor = '0';
+  do {
+    const [next, keys] = await redis.scan(cursor, 'MATCH', 'map:youtube:*', 'COUNT', 1000);
+    cursor = next;
+    const ours = keys.filter((k) => new RegExp(`${PREFIX}[0-9a-f]{8}$`).test(k));
+    if (ours.length) await redis.del(...ours);
+  } while (cursor !== '0');
 }
 const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
   .overrideProvider(TRACK_PARSER)
@@ -163,6 +200,8 @@ const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(e
   .useValue(fakePlaylists)
   .overrideProvider(YOUTUBE_QUOTA)
   .useValue(unlimitedQuota)
+  .overrideProvider(SCREENSHOT_PARSER)
+  .useValue(fakeScreenshots)
   .compile();
 const app = moduleRef.createNestApplication({ bufferLogs: true });
 const redis = app.get(REDIS);

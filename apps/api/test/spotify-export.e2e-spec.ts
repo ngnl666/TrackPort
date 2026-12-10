@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { JobEvent, JobResponse, MeResponse } from '@trackport/contracts';
+import { budgetDay, JobEvent, JobResponse, MeResponse } from '@trackport/contracts';
 import {
   and,
   canonicalTracks,
@@ -17,10 +17,12 @@ import {
   type DbHandle,
 } from '@trackport/db';
 import {
+  ARBITER,
   CONVERSION_QUEUE,
   EXPORT_QUEUE,
   QuotaExhausted,
   SPOTIFY_CLIENTS,
+  type Arbiter,
   type SpotifyClient,
   type SpotifyClientFactory,
   type SpotifyTrack,
@@ -105,6 +107,24 @@ const catalog: Record<string, SpotifyTrack> = {
     durationMs: 354_000,
     isrc: null,
   },
+  // Spotify titles it without the English subtitle the YouTube video had
+  crane: {
+    id: 'sp-crane',
+    uri: 'spotify:track:sp-crane',
+    name: `客客氣氣 ${RUN}`,
+    artists: ['鶴 The Crane'],
+    durationMs: 240_000,
+    isrc: null,
+  },
+  // The parser wrote the artist romanized; Spotify has the Japanese name
+  bungei: {
+    id: 'sp-bungei',
+    uri: 'spotify:track:sp-bungei',
+    name: `宿命論とチューリップ ${RUN}`,
+    artists: ['文藝天国'],
+    durationMs: 250_000,
+    isrc: null,
+  },
   other: {
     id: 'sp-other',
     uri: 'spotify:track:sp-other',
@@ -120,9 +140,13 @@ const fakeSpotify: SpotifyClientFactory = (userId): SpotifyClient => ({
     spotify.lookups.push(`isrc:${isrc}`);
     return isrc === 'TWA530211003' ? [catalog.sunny!] : [];
   },
-  async search(_artist, title) {
+  async search(_artist, title, mode = 'fields') {
     spotify.lookups.push(`search:${title}`);
-    return title.includes('Bohemian') ? [catalog.queen!] : [catalog.other!];
+    if (title.includes('Bohemian')) return [catalog.queen!];
+    // Field filters miss these two; only the plain "artist title" query finds them
+    if (mode === 'plain' && title.includes('客客氣氣')) return [catalog.crane!];
+    if (mode === 'plain' && title.includes('宿命論')) return [catalog.bungei!];
+    return [catalog.other!];
   },
   async findByMarker(marker) {
     for (const [id, p] of spotify.playlists) {
@@ -156,6 +180,30 @@ const fakeSpotify: SpotifyClientFactory = (userId): SpotifyClient => ({
   },
 });
 
+/**
+ * Claude stand-in for Spotify arbitration: picks the candidate carrying the requested main
+ * title (before any subtitle), whoever the artist is written as, and declines anything else
+ */
+const judged: string[] = [];
+const fakeArbiter: Arbiter = {
+  async choose(track, candidates) {
+    judged.push(track.title);
+    const main = track.title.split(' ')[0]!;
+    const index = candidates.findIndex((c) => c.title.includes(main));
+    return {
+      index: index === -1 ? null : index,
+      confidence: 0.9,
+      call: {
+        model: 'claude-haiku-5-5',
+        inputTokens: 300,
+        outputTokens: 20,
+        costUsd: 0,
+        latencyMs: 1,
+      },
+    };
+  },
+};
+
 describe('Spotify connect and export (e2e)', () => {
   let app: NestExpressApplication;
   let handle: DbHandle;
@@ -163,6 +211,9 @@ describe('Spotify connect and export (e2e)', () => {
   let exportQueue: Queue;
   const ids: string[] = [];
   const cookies: string[] = [];
+  // Arbitration adds to the site-wide Claude budget of the day; put it back afterwards
+  const budgetKey = `budget:claude:${budgetDay()}`;
+  let savedBudget: string | null = null;
   let canonicalIds: Record<string, string> | undefined;
 
   const http = () => request(app.getHttpServer());
@@ -267,12 +318,15 @@ describe('Spotify connect and export (e2e)', () => {
       .useValue(fakeAuthFetch)
       .overrideProvider(SPOTIFY_CLIENTS)
       .useValue(fakeSpotify)
+      .overrideProvider(ARBITER)
+      .useValue(fakeArbiter)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });
     configureApp(app, env);
     await app.listen(0);
 
     redis = app.get<Redis>(REDIS);
+    savedBudget = await redis.get(budgetKey);
     exportQueue = new Queue(EXPORT_QUEUE, { connection: redis, prefix: 'e2e' });
     const sessions = app.get(SessionService);
     for (const userId of ids) {
@@ -281,6 +335,8 @@ describe('Spotify connect and export (e2e)', () => {
   });
 
   afterAll(async () => {
+    if (savedBudget === null) await redis?.del(budgetKey);
+    else await redis?.set(budgetKey, savedBudget);
     await handle?.db
       .delete(canonicalTracks)
       .where(sql`${canonicalTracks.title} like ${'%' + RUN + '%'}`);
@@ -394,6 +450,57 @@ describe('Spotify connect and export (e2e)', () => {
     // Songs already in the mapping are never looked up again; only the one Spotify lacks is
     // searched (once per attempt, three attempts here)
     expect(new Set(spotify.lookups.slice(before))).toEqual(new Set([`search:Nowhere ${RUN}`]));
+  });
+
+  it('widens the search, lets Claude settle cross-script names, and lists what is missing', async () => {
+    const [job] = await handle.db
+      .insert(conversionJobs)
+      .values({
+        userId: ids[0]!,
+        sourceType: 'text',
+        sourcePayload: { text: RUN },
+        targetPlatform: 'youtube',
+        status: 'done',
+        idempotencyKey: crypto.randomUUID(),
+      })
+      .returning();
+    const songs = [
+      { artist: '鶴 The Crane', title: `客客氣氣 COURTESY ${RUN}` },
+      { artist: 'bungeitengoku', title: `宿命論とチューリップ ${RUN}` },
+      { artist: 'Nobody', title: `Nowhere ${RUN}` },
+    ];
+    const canon = await handle.db
+      .insert(canonicalTracks)
+      .values(songs.map((s) => ({ artist: s.artist, title: s.title })))
+      .returning();
+    await handle.db.insert(jobTracks).values(
+      songs.map((s, position) => ({
+        jobId: job!.id,
+        position,
+        rawText: `${s.artist} - ${s.title}`,
+        ...s,
+        status: 'matched' as const,
+        canonicalTrackId: canon[position]!.id,
+      })),
+    );
+
+    await startExport(job!.id).expect(202);
+    const done = await settle(job!.id);
+    expect(done.exports.spotify).toMatchObject({ error: null, missing: [2] });
+    const list = [...spotify.playlists.values()].find((p) => p.description.includes(job!.id))!;
+    expect(list.items).toEqual(['spotify:track:sp-crane', 'spotify:track:sp-bungei']);
+    const last = (await events(job!.id)).filter((e) => e.type === 'export').at(-1);
+    expect(last).toMatchObject({ state: 'done', added: 2, unavailable: 1, missing: [2] });
+
+    // Claude decided the romanized artist; the rule never asked it about the other two
+    expect(judged).toContain(`宿命論とチューリップ ${RUN}`);
+    const bungei = await handle.db.query.platformMappings.findFirst({
+      where: and(
+        eq(platformMappings.canonicalTrackId, canon[1]!.id),
+        eq(platformMappings.platform, 'spotify'),
+      ),
+    });
+    expect(bungei).toMatchObject({ externalId: 'sp-bungei', source: 'llm' });
   });
 
   it('parks the export on a Spotify 429 and finishes it afterwards', async () => {

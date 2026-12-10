@@ -6,8 +6,10 @@ import {
   conversionJobs,
   eq,
   jobTracks,
+  llmCalls,
   playlistExports,
   trackCandidates,
+  users,
   type Database,
 } from '@trackport/db';
 import {
@@ -28,7 +30,12 @@ import { failures, JobFailure, QuotaExhausted } from '../errors.js';
 import { JobEventsService } from '../job-events.service.js';
 import type { QuotaBudget } from '../matching/matching-engine.js';
 import { YOUTUBE_QUOTA } from '../matching/quota-budget.js';
-import { SpotifyResolver } from './spotify-resolver.js';
+import { ARBITER, type Arbiter } from '../llm/arbiter.js';
+import { BudgetService } from '../budget.service.js';
+import { SpotifyResolver, type SpotifyJudge } from './spotify-resolver.js';
+
+/** Below this, Claude's pick is not trusted on its own (same bar as YouTube arbitration) */
+const MIN_JUDGE_CONFIDENCE = 0.7;
 
 export interface ExportJobData {
   jobId: string;
@@ -43,13 +50,23 @@ interface Progress {
   added: number;
   total: number;
   unavailable: number;
+  /** Positions of the songs left out so far */
+  missing: number[];
+}
+
+interface Items {
+  /** Item ids to put in the playlist, in order, each once */
+  ids: string[];
+  /** The job tracks (positions) each id stands for */
+  positionsOf: Map<string, number[]>;
+  /** Positions of matched songs with no item on this platform */
+  missing: number[];
 }
 
 /** What differs between platforms; the retry-safe export procedure is shared */
 interface Target {
   client: PlaylistClient;
-  /** Item ids to put in the playlist, in order, each once; `missing` songs have none */
-  items(): Promise<{ ids: string[]; missing: number }>;
+  items(): Promise<Items>;
   url(playlistId: string): string;
   /** Charged before each call; YouTube's daily units, nothing for Spotify */
   charge(kind: keyof typeof PLAYLIST_COSTS): Promise<void>;
@@ -80,6 +97,8 @@ export class ExportProcessor {
     @Inject(YOUTUBE_QUOTA) private readonly quota: QuotaBudget,
     @Inject(YOUTUBE_PLAYLISTS) private readonly youtube: PlaylistClientFactory | null,
     @Inject(SPOTIFY_CLIENTS) private readonly spotify: SpotifyClientFactory | null,
+    @Inject(ARBITER) private readonly arbiter: Arbiter | null,
+    @Inject(BudgetService) private readonly budget: BudgetService,
   ) {
     this.spotifyResolver = new SpotifyResolver(db);
   }
@@ -91,13 +110,14 @@ export class ExportProcessor {
     if (job?.status !== 'exporting') return;
     const target = this.target(job, data.target);
 
-    const { ids, missing } = await target.items();
+    const { ids, positionsOf, missing } = await target.items();
     const { playlistId, existing } = await this.openPlaylist(job, data, target);
     const url = target.url(playlistId);
     const progress: Progress = {
       added: ids.filter((id) => existing.has(id)).length,
-      total: ids.length + missing,
-      unavailable: missing,
+      total: ids.length + missing.length,
+      unavailable: missing.length,
+      missing: [...missing],
     };
     await this.publish(job.id, data.target, 'running', progress, url);
 
@@ -110,11 +130,17 @@ export class ExportProcessor {
         progress.added++;
       } else {
         progress.unavailable++;
+        progress.missing.push(...(positionsOf.get(id) ?? []));
       }
       await this.publish(job.id, data.target, 'running', progress, url);
     }
 
-    await this.saveExport(job.id, data.target, { exportedAt: new Date(), error: null });
+    progress.missing.sort((a, b) => a - b);
+    await this.saveExport(job.id, data.target, {
+      exportedAt: new Date(),
+      error: null,
+      missing: progress.missing,
+    });
     await this.db
       .update(conversionJobs)
       .set({ status: 'done' })
@@ -152,6 +178,7 @@ export class ExportProcessor {
       added: 0,
       total: 0,
       unavailable: 0,
+      missing: saved?.missing ?? [],
       playlistUrl: saved?.playlistId ? this.urlFor(target, saved.playlistId) : null,
       error: message,
       reauthorize: ['youtube_reauthorize', 'spotify_reauthorize'].includes(failure?.code ?? ''),
@@ -178,7 +205,7 @@ export class ExportProcessor {
       const client = this.spotify(job.userId);
       return {
         client,
-        items: () => this.spotifyResolver.resolve(job.id, client),
+        items: () => this.spotifyResolver.resolve(job.id, client, this.judgeFor(job)),
         url: spotifyPlaylistUrl,
         charge: async () => undefined,
       };
@@ -186,7 +213,7 @@ export class ExportProcessor {
     if (!this.youtube) throw failures.exportUnavailable('YouTube export is not configured');
     return {
       client: this.youtube(job.userId),
-      items: async () => ({ ids: await this.selectedVideos(job.id), missing: 0 }),
+      items: () => this.selectedVideos(job.id),
       url: playlistUrl,
       charge: async (kind) => {
         if (!(await this.quota.charge({ units: PLAYLIST_COSTS[kind] }))) {
@@ -234,7 +261,12 @@ export class ExportProcessor {
   private async saveExport(
     jobId: string,
     platform: ExportTarget,
-    values: Partial<{ playlistId: string; exportedAt: Date; error: string | null }>,
+    values: Partial<{
+      playlistId: string;
+      exportedAt: Date;
+      error: string | null;
+      missing: number[];
+    }>,
   ) {
     const [row] = await this.db
       .insert(playlistExports)
@@ -247,10 +279,44 @@ export class ExportProcessor {
     return row;
   }
 
+  /**
+   * Claude for the Spotify matches the rule is unsure about, within the daily budget (admins
+   * exempt), recorded in llm_calls like every other call
+   */
+  private judgeFor(job: JobRow): SpotifyJudge | null {
+    const arbiter = this.arbiter;
+    if (!arbiter) return null;
+    return async (track, candidates) => {
+      const owner = await this.db.query.users.findFirst({ where: eq(users.id, job.userId) });
+      if (owner?.role !== 'admin' && (await this.budget.isExhausted())) return null;
+      try {
+        const verdict = await arbiter.choose(track, candidates);
+        await this.db.insert(llmCalls).values({
+          jobId: job.id,
+          userId: job.userId,
+          purpose: 'judge',
+          model: verdict.call.model,
+          inputTokens: verdict.call.inputTokens,
+          outputTokens: verdict.call.outputTokens,
+          costUsd: verdict.call.costUsd.toFixed(6),
+          latencyMs: verdict.call.latencyMs,
+        });
+        await this.budget.add(verdict.call.costUsd);
+        return verdict.index !== null && verdict.confidence >= MIN_JUDGE_CONFIDENCE
+          ? verdict.index
+          : null;
+      } catch (err) {
+        // Arbitration only improves the match; without it the song is listed as not found
+        this.logger.warn({ jobId: job.id, err }, 'Spotify arbitration failed');
+        return null;
+      }
+    };
+  }
+
   /** Matched tracks in playlist order; a video listed twice is added once */
-  private async selectedVideos(jobId: string): Promise<string[]> {
+  private async selectedVideos(jobId: string): Promise<Items> {
     const rows = await this.db
-      .select({ videoId: trackCandidates.externalId })
+      .select({ videoId: trackCandidates.externalId, position: jobTracks.position })
       .from(jobTracks)
       .innerJoin(trackCandidates, eq(trackCandidates.id, jobTracks.selectedCandidateId))
       .where(
@@ -261,7 +327,10 @@ export class ExportProcessor {
         ),
       )
       .orderBy(asc(jobTracks.position));
-    return [...new Set(rows.map((r) => r.videoId))];
+    const positionsOf = new Map<string, number[]>();
+    for (const r of rows)
+      positionsOf.set(r.videoId, [...(positionsOf.get(r.videoId) ?? []), r.position]);
+    return { ids: [...positionsOf.keys()], positionsOf, missing: [] };
   }
 
   /** YouTube said the quota is gone even though our count disagrees: trust YouTube */

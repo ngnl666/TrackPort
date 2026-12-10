@@ -222,6 +222,7 @@ export class JobsService {
         playlistUrl: row.playlistId ? url(row.playlistId) : null,
         exportedAt: row.exportedAt?.toISOString() ?? null,
         error: row.error,
+        missing: row.missing,
       };
     };
     return { youtube: one('youtube'), spotify: one('spotify') };

@@ -139,6 +139,14 @@ export const playlistExports = pgTable(
     exportedAt: timestamp('exported_at', { withTimezone: true }),
     /** Why the last export failed; cleared when the next one starts */
     error: text('error'),
+    /**
+     * Positions (0-based) of matched songs the last export could not add: not found on
+     * Spotify, or a video YouTube refused. Shown to the user, who can add them by hand
+     */
+    missing: integer('missing')
+      .array()
+      .notNull()
+      .default(sql`'{}'::integer[]`),
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.jobId, t.platform] })],
