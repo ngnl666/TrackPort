@@ -3,3 +3,4 @@ dist
 .next
 packages/db/migrations
 apps/worker/fixtures
+.next-e2e

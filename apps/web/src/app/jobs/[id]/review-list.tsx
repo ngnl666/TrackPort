@@ -1,7 +1,8 @@
 'use client';
 
 import type { JobTrack, ReviewCandidate, ReviewTrackRequest } from '@trackport/contracts';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useWindowVirtual } from '@/lib/use-window-virtual';
 
 const TRACK_LABEL: Record<JobTrack['status'], string> = {
   pending: '等待中',
@@ -33,6 +34,11 @@ const searchUrl = (t: JobTrack) =>
     [t.artist, t.title ?? t.rawText].filter(Boolean).join(' '),
   )}`;
 
+/** Lists longer than this render only the rows near the viewport */
+const VIRTUALIZE_FROM = 30;
+/** A closed row's height before it is measured: title, artist and video line */
+const ROW_ESTIMATE = 84;
+
 const isTyping = (el: EventTarget) =>
   el instanceof HTMLInputElement ||
   el instanceof HTMLTextAreaElement ||
@@ -42,6 +48,11 @@ const isTyping = (el: EventTarget) =>
  * The track list, and the review screen once the job has settled. Keyboard first: the focused
  * row opens its candidates, number keys pick one, `/` pastes a link, `s` skips, `n` jumps to
  * the next track waiting for review. Rows use a roving tabindex, so Tab leaves the list.
+ *
+ * Long lists are virtualized (useWindowVirtual): moving to a row that is not rendered scrolls
+ * there first and focuses it after it renders, and when the tab stop row is off screen the list
+ * itself takes focus, so keyboard users never lose their place. aria-setsize / aria-posinset
+ * keep "song 37 of 50" right for screen readers.
  */
 export function ReviewList({
   tracks,
@@ -61,12 +72,47 @@ export function ReviewList({
   );
   const rows = useRef(new Map<string, HTMLLIElement>());
   const pasteInputs = useRef(new Map<string, HTMLInputElement>());
+  /** A row to focus once it has rendered (it was scrolled to from off screen) */
+  const pendingFocus = useRef<string | null>(null);
   const tabStop = active ?? tracks[0]?.id;
+  const virtualized = tracks.length > VIRTUALIZE_FROM;
+  const virtual = useWindowVirtual({
+    keys: tracks.map((t) => t.id),
+    estimate: ROW_ESTIMATE,
+    enabled: virtualized,
+  });
+  const tabStopIndex = tracks.findIndex((t) => t.id === tabStop);
+  const tabStopRendered = tabStopIndex === -1 || virtual.isRendered(tabStopIndex);
+
+  // A job opened while it was still running has no tracks on the first render: once it settles,
+  // open the first track waiting for review (without moving focus)
+  const firstToReview = tracks.find((t) => t.status === 'needs_review')?.id ?? null;
+  useEffect(() => {
+    if (editable && active === null && firstToReview) setActive(firstToReview);
+  }, [editable, active, firstToReview]);
+
+  useEffect(() => {
+    const id = pendingFocus.current;
+    const row = id ? rows.current.get(id) : undefined;
+    if (row) {
+      pendingFocus.current = null;
+      row.focus();
+    }
+  });
 
   function focusRow(id: string | undefined) {
     if (!id) return;
     setActive(id);
-    rows.current.get(id)?.focus();
+    const row = rows.current.get(id);
+    if (row) return row.focus();
+    // Off screen in a virtualized list: scroll there, focus after it renders
+    pendingFocus.current = id;
+    virtual.scrollToIndex(tracks.findIndex((t) => t.id === id));
+  }
+
+  /** Tab landed on the list itself because the tab stop row is not rendered */
+  function onListFocus(e: FocusEvent<HTMLOListElement>) {
+    if (e.target === e.currentTarget && editable) focusRow(tabStop);
   }
 
   /** The next track still waiting for review after `fromId`, wrapping around */
@@ -122,20 +168,35 @@ export function ReviewList({
         </p>
       )}
       <ol
+        ref={virtual.listRef}
         aria-label="曲目"
         onKeyDown={onKeyDown}
-        className="divide-y divide-border rounded-lg border border-border bg-card text-sm"
+        onFocus={onListFocus}
+        tabIndex={editable && !tabStopRendered ? 0 : undefined}
+        className="divide-y divide-border rounded-lg border border-border bg-card text-sm outline-none"
       >
-        {tracks.map((t) => {
+        {virtual.padTop > 0 && (
+          <li aria-hidden style={{ height: virtual.padTop, borderWidth: 0 }} />
+        )}
+        {tracks.slice(virtual.start, virtual.end).map((t) => {
           const open = editable && active === t.id;
           const options = candidates?.[t.id] ?? [];
           return (
             <li
               key={t.id}
+              data-key={t.id}
               ref={(el) => {
-                if (el) rows.current.set(t.id, el);
-                else rows.current.delete(t.id);
+                // React 19 calls the returned cleanup on unmount (instead of ref(null))
+                if (!el) return;
+                rows.current.set(t.id, el);
+                const stopMeasuring = virtualized ? virtual.measure(el) : undefined;
+                return () => {
+                  rows.current.delete(t.id);
+                  stopMeasuring?.();
+                };
               }}
+              aria-setsize={virtualized ? tracks.length : undefined}
+              aria-posinset={virtualized ? t.position + 1 : undefined}
               tabIndex={editable ? (t.id === tabStop ? 0 : -1) : undefined}
               aria-current={open ? 'true' : undefined}
               onFocus={() => editable && setActive(t.id)}
@@ -285,6 +346,9 @@ export function ReviewList({
             </li>
           );
         })}
+        {virtual.padBottom > 0 && (
+          <li aria-hidden style={{ height: virtual.padBottom, borderWidth: 0 }} />
+        )}
       </ol>
     </div>
   );
