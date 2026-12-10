@@ -8,6 +8,7 @@ import {
 import {
   and,
   asc,
+  canonicalTracks,
   conversionJobs,
   desc,
   eq,
@@ -18,7 +19,7 @@ import {
 } from '@trackport/db';
 import { youtubeUrl, type YouTubeClient } from '../adapters/youtube.adapter.js';
 import { JobFailure, QuotaExhausted } from '../errors.js';
-import { toJobTrack } from '../job-view.js';
+import { playlistOrder, toJobTrack } from '../job-view.js';
 import type { MappingStore } from '../matching/mapping-store.js';
 import type { QuotaBudget } from '../matching/matching-engine.js';
 import { aliasKey } from '../matching/normalize.js';
@@ -68,14 +69,19 @@ export class TrackReviewService {
     private readonly quota: QuotaBudget,
   ) {}
 
-  /** Every track with its stored candidates, best first */
+  /** Every track in playlist order with its stored candidates, best first */
   async list(jobId: string): Promise<ReviewTrack[]> {
     const rows = await this.db
-      .select({ track: jobTracks, selected: trackCandidates })
+      .select({
+        track: jobTracks,
+        selected: trackCandidates,
+        releaseGroupMbid: canonicalTracks.releaseGroupMbid,
+      })
       .from(jobTracks)
       .leftJoin(trackCandidates, eq(trackCandidates.id, jobTracks.selectedCandidateId))
+      .leftJoin(canonicalTracks, eq(canonicalTracks.id, jobTracks.canonicalTrackId))
       .where(eq(jobTracks.jobId, jobId))
-      .orderBy(asc(jobTracks.position));
+      .orderBy(asc(playlistOrder), asc(jobTracks.position));
     const candidates = await this.db
       .select({ candidate: trackCandidates })
       .from(trackCandidates)
@@ -86,7 +92,9 @@ export class TrackReviewService {
     for (const { candidate } of candidates) {
       byTrack.set(candidate.jobTrackId, [...(byTrack.get(candidate.jobTrackId) ?? []), candidate]);
     }
-    return rows.map((r) => this.view(r.track, r.selected, byTrack.get(r.track.id) ?? []));
+    return rows.map((r) =>
+      this.view(r.track, r.selected, byTrack.get(r.track.id) ?? [], r.releaseGroupMbid),
+    );
   }
 
   async review(
@@ -103,7 +111,13 @@ export class TrackReviewService {
     });
     if (!track) throw new ReviewError(404, 'track_not_found', '找不到這首歌');
 
-    if (req.action === 'skip') {
+    if (req.action === 'include') {
+      // Only the checkbox: the match stays, so ticking it again restores the song as it was
+      await this.db
+        .update(jobTracks)
+        .set({ included: req.included })
+        .where(eq(jobTracks.id, track.id));
+    } else if (req.action === 'skip') {
       await this.db.update(jobTracks).set({ status: 'skipped' }).where(eq(jobTracks.id, track.id));
     } else {
       const chosen =
@@ -228,25 +242,40 @@ export class TrackReviewService {
     return canonicalTrackId;
   }
 
-  /** reviewing becomes done once nothing waits for review; the export button unlocks then */
+  /**
+   * reviewing becomes done once no ticked track waits for review (the export button unlocks),
+   * and done goes back to reviewing when such a track is ticked again
+   */
   private async settle(job: JobRow): Promise<JobStatus> {
-    if (job.status !== 'reviewing') return job.status;
     const [left] = await this.db
       .select({ n: sql<number>`count(*)::int` })
       .from(jobTracks)
-      .where(and(eq(jobTracks.jobId, job.id), eq(jobTracks.status, 'needs_review')));
-    if ((left?.n ?? 0) > 0) return 'reviewing';
-    // Conditional: a concurrent request may have settled it already
-    await this.db
+      .where(
+        and(
+          eq(jobTracks.jobId, job.id),
+          eq(jobTracks.status, 'needs_review'),
+          eq(jobTracks.included, true),
+        ),
+      );
+    const next: JobStatus = (left?.n ?? 0) > 0 ? 'reviewing' : 'done';
+    if (next === job.status) return next;
+    // Conditional: a concurrent request may have moved it already (or an export started)
+    const [moved] = await this.db
       .update(conversionJobs)
-      .set({ status: 'done' })
-      .where(and(eq(conversionJobs.id, job.id), eq(conversionJobs.status, 'reviewing')));
-    return 'done';
+      .set({ status: next })
+      .where(and(eq(conversionJobs.id, job.id), eq(conversionJobs.status, job.status)))
+      .returning({ status: conversionJobs.status });
+    return moved?.status ?? next;
   }
 
-  private view(track: TrackRow, selected: CandidateRow | null, candidates: CandidateRow[]) {
+  private view(
+    track: TrackRow,
+    selected: CandidateRow | null,
+    candidates: CandidateRow[],
+    releaseGroupMbid: string | null,
+  ) {
     return {
-      ...toJobTrack(track, selected),
+      ...toJobTrack(track, selected, { releaseGroupMbid }),
       candidates: candidates.map((c) => ({
         id: c.id,
         videoId: c.externalId,

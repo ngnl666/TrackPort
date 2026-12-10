@@ -22,7 +22,7 @@ window.ARCH = {
     { id: 'pg', label: 'PostgreSQL 17', x: 610, y: 270, w: 190, h: 330, inner: true },
     { id: 'redis', label: 'Redis 8', x: 820, y: 480, w: 410, h: 200, inner: true },
     { id: 'aws', label: 'AWS 管理服務', x: 590, y: 730, w: 660, h: 130 },
-    { id: 'ext', label: '外部服務', x: 1280, y: 40, w: 300, h: 820 },
+    { id: 'ext', label: '外部服務', x: 1280, y: 40, w: 520, h: 820 },
     { id: 'cicd', label: 'CI/CD', x: 20, y: 470, w: 540, h: 390 },
   ],
 
@@ -55,12 +55,19 @@ window.ARCH = {
         'apps/web/next.config.ts',
         'apps/web/src/lib/shrink-image.ts',
         'packages/contracts/src/user.ts',
+        'apps/web/src/app/jobs/[id]/track-grid.tsx',
+        'apps/web/src/components/cover.tsx',
+        'apps/web/src/app/s/[slug]/page.tsx',
+        'apps/web/src/app/s/[slug]/opengraph-image.tsx',
       ],
       notes: [
         '頁面在 server 端渲染（RSC）。需要登入資料時，由 Next.js server 呼叫 `api.` 並轉送使用者的 cookie，這一層就是 BFF。',
         '回應一律用 `@trackport/contracts` 的 Zod schema 驗證，前後端型別來自同一份定義，任一邊改了 contract 另一邊會在 typecheck 失敗。',
         '不做長連線：Vercel 的 function 有執行時間上限，SSE 交給瀏覽器直連 `api.`。',
         '截圖在瀏覽器先縮成長邊 2576 px 的 JPEG（每張 ≤ 1.3 MB），最多 3 張，加起來在 Vercel function 4.5 MB 的請求上限內，所以仍然走 BFF；server action 的 body 上限設為 4 MB。',
+        '介面（第 8 週）：Spotify 風格的深色主題，每首歌一張卡片，背景是專輯封面，右上角勾選是否加入清單；轉場動畫用 Motion，系統開啟「減少動態效果」時只淡入、不位移。',
+        '封面經過 Next.js 的圖片最佳化（`/_next/image`）：同一個網域、轉成 WebP、縮成卡片實際的大小並快取 30 天。Cover Art Archive 的圖要轉址兩次（coverartarchive.org → archive.org → ia*.us.archive.org），直接載入時手機版 Lighthouse 的 LCP 要 5–7 秒。',
+        '公開分享頁 `/s/{slug}` 不需要登入；`opengraph-image` 把前 4 首的封面拼成 1200×630 的預覽圖，中文字型只下載用到的字。',
       ],
     },
     {
@@ -114,6 +121,7 @@ window.ARCH = {
         'apps/api/src/auth/spotify-oauth.service.ts',
         'apps/worker/src/review/track-review.service.ts',
         'apps/api/src/metrics/metrics.controller.ts',
+        'apps/api/src/jobs/share.service.ts',
       ],
       notes: [
         '「收件」的那一半：驗證身分、檢查額度、寫入任務、丟進佇列，然後立刻回應。不呼叫任何慢的外部 API（登入時的 Google token 交換除外）。',
@@ -124,6 +132,7 @@ window.ARCH = {
         '連結 Spotify：PKCE、不需要 client secret。Spotify 不接受 `localhost` 的 redirect URI，本機的 callback 在 `127.0.0.1`，瀏覽器在那裡沒有 TrackPort 的 cookie；所以流程狀態放在 Redis，callback 換完 token 後轉回 API 自己的網域，只有開始這個流程的 session 能領走 token。',
         '截圖：檢查解碼後的大小與檔案簽名（PNG／JPEG／WebP），不符就 400，且在扣次數之前；算好 SHA-256 一起存進任務。只有 `/jobs` 的 JSON 上限放寬到 8 MB，其他路由維持 100 KB。',
         '開機時自動跑 Drizzle migration（`MIGRATE_ON_BOOT`）。',
+        '卡片的勾選（`PATCH` 的 `include`）只改 `included`，比對結果留著；沒勾選的待確認歌不擋匯出。`PUT /jobs/:id/order` 存拖曳後的順序，匯出照這個順序加歌。`POST/DELETE /jobs/:id/share` 開關公開頁，`GET /share/:slug` 不需要登入、只回勾選且找到的歌。',
         '`GET /metrics`：Prometheus 格式的指標，API 和 Worker 在同一個進程，共用同一份。每個路由的延遲以路由樣板（`/jobs/:id`）記錄；SSE、`/health`、`/metrics` 不計。',
       ],
     },
@@ -421,6 +430,39 @@ window.ARCH = {
       ],
     },
     {
+      id: 'coverart',
+      zone: 'ext',
+      label: 'Cover Art Archive',
+      sub: '專輯封面',
+      x: 1690,
+      y: 110,
+      files: [
+        'apps/worker/src/adapters/musicbrainz.adapter.ts',
+        'packages/contracts/src/covers.ts',
+        'apps/worker/scripts/covers-backfill.ts',
+      ],
+      notes: [
+        'MusicBrainz 的搜尋結果本來就帶著每個錄音所在的專輯（release group），封面網址直接用 ID 組出來，不需要金鑰、不多一次搜尋。',
+        '挑專輯：官方發行優先，專輯、EP、單曲優先於合輯與現場專輯，再取最早的。新歌比對時用 HEAD 檢查前 3 個有沒有封面（不下載圖片），存進 `canonical_tracks.release_group_mbid`，之後不再查。',
+        '沒有封面的歌改用選定影片的 YouTube 縮圖（裁掉上下黑邊）；再沒有就是依歌名產生的漸層色。',
+        '第 8 週以前存的歌用 `pnpm --filter @trackport/worker covers:backfill` 補上（每秒 1 次 MusicBrainz）。',
+      ],
+    },
+    {
+      id: 'itunes',
+      zone: 'ext',
+      label: 'iTunes Search API',
+      sub: '30 秒試聽',
+      x: 1690,
+      y: 230,
+      files: ['apps/web/src/lib/preview.ts', 'apps/web/src/components/play-button.tsx'],
+      notes: [
+        '由瀏覽器直接查（允許 CORS、不需要金鑰），API 伺服器不用等它；每個聽眾各自有約每分鐘 20 次的額度。',
+        '只在按下播放時才查，同一頁快取結果；先查台灣商店，找不到再查美國。歌名一致才採用，避免播錯歌。',
+        '整頁只有一個 `<audio>`：播下一首會停掉上一首；清單的大播放鍵依序播放每首的試聽。',
+      ],
+    },
+    {
       id: 'grafana',
       zone: 'ext',
       label: 'Grafana Cloud',
@@ -613,6 +655,38 @@ window.ARCH = {
       ],
     },
     {
+      id: 'worker-coverart',
+      from: 'worker',
+      to: 'coverart',
+      label: 'HEAD 檢查封面',
+      via: [
+        [1265, 340],
+        [1265, 170],
+        [1690, 170],
+      ],
+    },
+    {
+      id: 'web-coverart',
+      from: 'web',
+      to: 'coverart',
+      label: '圖片最佳化',
+      via: [
+        [420, 8],
+        [1690, 8],
+      ],
+    },
+    {
+      id: 'browser-itunes',
+      from: 'browser',
+      to: 'itunes',
+      label: '試聽查詢',
+      via: [
+        [200, 28],
+        [1780, 28],
+        [1780, 230],
+      ],
+    },
+    {
       id: 'alloy-api',
       from: 'alloy',
       to: 'api',
@@ -765,6 +839,10 @@ window.ARCH = {
           note: '第 2 層：MusicBrainz 取標準 recording ID 與 ISRC，所有 worker 共用 Redis 限速器，每秒最多 1 次。查不到或服務掛了就跳過，不讓任務失敗。',
         },
         {
+          edge: 'worker-coverart',
+          note: '新歌順便決定封面：從 MusicBrainz 回傳的專輯裡挑代表的那張，HEAD 確認 Cover Art Archive 真的有圖，存進標準曲目。之後每次轉換這首歌都直接有封面。',
+        },
+        {
           edge: 'worker-pgMap',
           note: '用 MusicBrainz 的標準曲目再查一次對應表：寫法不同（Jay Chou／周杰倫）也能命中。',
         },
@@ -833,11 +911,15 @@ window.ARCH = {
     {
       id: 'review',
       name: '人工確認',
-      summary: '任何一首都能改，改完寫回對應表；畫面先樂觀更新，再等 API 確認。',
+      summary: '每首歌一張卡片；勾選、選影片、調整順序都先樂觀更新，再等 API 確認。',
       steps: [
         {
           edge: 'browser-web',
-          note: '確認頁可以只用鍵盤：上下換歌、數字鍵選候選、`/` 貼網址、`s` 略過、`n` 跳到下一首待確認。按下去畫面立刻更新（React `useOptimistic`），API 失敗就自動退回原本的選擇。',
+          note: '比對完成後每首歌是一張卡片，點開放大成詳細面板（共享版面動畫）。也能只用鍵盤：方向鍵換歌、`Enter` 打開、空白鍵勾選、數字鍵選候選、`/` 貼網址、`n` 跳到下一首待確認；手機上左右滑卡片加入或不加入。按下去畫面立刻更新（React `useOptimistic`），API 失敗就自動退回。',
+        },
+        {
+          edge: 'browser-itunes',
+          note: '卡片上的播放鍵：瀏覽器直接向 iTunes 查 30 秒試聽，不經過我們的伺服器。',
         },
         {
           edge: 'web-caddy',
@@ -846,7 +928,7 @@ window.ARCH = {
         { edge: 'caddy-api', note: '只有任務擁有者（或管理者）看得到這個任務，其他人一律 404。' },
         {
           edge: 'api-pgUsers',
-          note: '貼上的網址先在 API 解析出影片 ID，不在候選裡才呼叫 `videos.list`（1 單位，同樣先扣配額預算）。選定的影片標成 `decided_by = user`；沒有待確認的歌之後，任務從 `reviewing` 變成 `done`。',
+          note: '貼上的網址先在 API 解析出影片 ID，不在候選裡才呼叫 `videos.list`（1 單位，同樣先扣配額預算）。選定的影片標成 `decided_by = user`。取消勾選只改 `included`；沒有「勾選且待確認」的歌之後任務變成 `done`，再勾回來就回到 `reviewing`。拖曳後的順序寫進 `playlist_order`。',
         },
         {
           edge: 'api-pgMap',
@@ -922,6 +1004,29 @@ window.ARCH = {
         {
           edge: 'browser-caddy',
           note: '從外面打 `api./metrics` 會被 Caddy 直接回 404，指標只在 Docker 內網看得到。',
+        },
+      ],
+    },
+    {
+      id: 'share',
+      name: '分享',
+      summary: '公開、唯讀的歌單頁：封面、試聽與連結，貼到 LINE 或 IG 會顯示封面拼貼。',
+      steps: [
+        {
+          edge: 'web-caddy',
+          note: '擁有者按「分享」：server action 呼叫 `POST /jobs/:id/share`。每次都回同一個 slug，直到按「停止分享」。',
+        },
+        {
+          edge: 'api-pgUsers',
+          note: '`share_slug` 是 72 位元的亂數（12 個 base64url 字元），不是任務 ID：關掉分享就作廢，再分享會是新連結。',
+        },
+        {
+          edge: 'browser-web',
+          note: '任何人打開 `/s/{slug}`，不需要登入。Next.js server 不帶 cookie 呼叫 `GET /share/:slug`，只拿到勾選且找到的歌（依播放清單順序），沒有擁有者的任何資料。',
+        },
+        {
+          edge: 'web-coverart',
+          note: '`opengraph-image` 抓前 4 首的封面（沒有就用 YouTube 縮圖）拼成 1200×630 的預覽圖；中文標題用 Noto Sans TC，只下載圖上用到的字。',
         },
       ],
     },
@@ -1145,6 +1250,12 @@ window.ARCH = {
             note: '系統原因失敗時退還次數，這個旗標確保只退一次。',
           },
           { name: 'error', type: 'text?' },
+          {
+            name: 'share_slug',
+            type: 'text?',
+            key: 'uq',
+            note: '公開頁 `/s/{slug}`；null 表示沒有分享。關掉分享就清空。',
+          },
           { name: 'created_at', type: 'timestamptz' },
           { name: 'updated_at', type: 'timestamptz' },
         ],
@@ -1235,6 +1346,16 @@ window.ARCH = {
             type: 'text?',
             note: '來源是 YouTube 歌單時，這首歌來自哪一支影片。比對時先評這支影片，分數夠就不用搜尋。',
           },
+          {
+            name: 'included',
+            type: 'bool',
+            note: '卡片右上角的勾選。false 的歌比對結果照留，但不匯出，也不用確認。',
+          },
+          {
+            name: 'playlist_order',
+            type: 'int?',
+            note: '使用者拖曳後的順序；null 時用 `position`（貼上的順序）。',
+          },
         ],
         notes: [
           '`(job_id, position)` 唯一，Worker 重試解析時不會插入重複的歌。',
@@ -1288,6 +1409,11 @@ window.ARCH = {
           { name: 'artist', type: 'text' },
           { name: 'title', type: 'text' },
           { name: 'duration_ms', type: 'int?' },
+          {
+            name: 'release_group_mbid',
+            type: 'text?',
+            note: '封面所在的專輯（MusicBrainz release group），已確認 Cover Art Archive 有圖。',
+          },
           { name: 'created_at', type: 'timestamptz' },
         ],
         notes: [

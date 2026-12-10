@@ -30,6 +30,8 @@ export interface CanonicalInput {
   artist: string;
   title: string;
   durationMs: number | null;
+  /** For the cover; MusicBrainz tracks only */
+  releaseGroupMbid?: string | null;
 }
 
 export interface MappingStore {
@@ -151,7 +153,10 @@ export class PgMappingStore implements MappingStore {
         .values(input)
         .onConflictDoUpdate({
           target: canonicalTracks.mbid,
-          set: { isrc: sql`coalesce(${canonicalTracks.isrc}, excluded.isrc)` },
+          set: {
+            isrc: sql`coalesce(${canonicalTracks.isrc}, excluded.isrc)`,
+            releaseGroupMbid: sql`coalesce(${canonicalTracks.releaseGroupMbid}, excluded.release_group_mbid)`,
+          },
         })
         .returning({ id: canonicalTracks.id });
       return row!.id;

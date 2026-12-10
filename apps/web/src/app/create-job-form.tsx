@@ -10,6 +10,8 @@ import {
   type DragEvent,
   type FormEvent,
 } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { rememberPendingLines } from '@/lib/pending-lines';
 import { shrinkImage } from '@/lib/shrink-image';
 import { createJob, type CreateJobState } from './actions';
 
@@ -108,6 +110,8 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
   }
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
+    // The job page shows these as placeholder cards until the parser answers
+    rememberPendingLines(usingShots ? [] : text.split('\n').filter((l) => l.trim() !== ''));
     if (!usingShots) return; // a plain form post with the text
     e.preventDefault();
     const data = new FormData();
@@ -116,6 +120,12 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
     startTransition(() => formAction(data));
   }
 
+  const submittedLines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+
   return (
     <form
       action={formAction}
@@ -123,27 +133,37 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
       onDragOver={onDragOver}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
-      className={`flex flex-col gap-3 rounded-lg ${dragging ? 'outline-2 outline-offset-4 outline-dashed outline-foreground/40' : ''}`}
+      className={`flex flex-col gap-4 rounded-xl transition ${dragging ? 'outline-2 outline-offset-4 outline-dashed outline-accent' : ''}`}
     >
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
-      <label htmlFor="playlist-text" className="text-sm font-medium">
+      <label htmlFor="playlist-text" className="text-sm font-bold">
         貼上歌單
       </label>
-      <textarea
-        id="playlist-text"
-        name="text"
-        rows={8}
-        required={!usingShots}
-        maxLength={LIMITS.maxSourceTextLength}
-        placeholder={PLACEHOLDER}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        disabled={busy || usingShots}
-        className="rounded-md border border-border bg-background px-3 py-2 font-mono text-sm disabled:opacity-50"
-      />
+      <div className="relative">
+        <textarea
+          id="playlist-text"
+          name="text"
+          rows={8}
+          required={!usingShots}
+          maxLength={LIMITS.maxSourceTextLength}
+          placeholder={PLACEHOLDER}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          disabled={busy || usingShots}
+          className={`w-full resize-y rounded-lg border border-transparent bg-surface-2 px-4 py-3 font-mono text-sm leading-relaxed transition placeholder:text-subtle hover:border-surface-3 focus:border-foreground/40 focus:outline-none disabled:opacity-50 ${
+            pending && !usingShots && submittedLines.length > 0 ? 'invisible' : ''
+          }`}
+        />
+        {/* Sent: each line turns into a card on its way to the job page */}
+        <AnimatePresence>
+          {pending && !usingShots && submittedLines.length > 0 && (
+            <SubmittedLines lines={submittedLines} />
+          )}
+        </AnimatePresence>
+      </div>
 
       <div className="flex flex-col gap-2 text-sm">
-        <label className="flex w-fit cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-1.5 hover:bg-card">
+        <label className="flex w-fit cursor-pointer items-center gap-2 rounded-full border border-subtle/60 px-4 py-1.5 font-bold transition hover:scale-[1.03] hover:border-foreground">
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -158,30 +178,39 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
           {shrinking ? '處理圖片中…' : `或上傳歌單截圖（最多 ${LIMITS.maxScreenshotsPerJob} 張）`}
         </label>
         {!usingShots && (
-          <p className="text-xs text-muted">
+          <p className="text-xs text-subtle">
             也可以直接貼上截圖（<kbd>⌘</kbd> <kbd>V</kbd>／<kbd>Ctrl</kbd> <kbd>V</kbd>）或拖進來。
           </p>
         )}
         {usingShots && (
           <>
-            <ul className="flex flex-wrap gap-2" aria-label="已選的截圖">
-              {shots.map((s, i) => (
-                <li key={s.preview} className="relative">
-                  <img
-                    src={s.preview}
-                    alt={`截圖 ${i + 1}：${s.name}`}
-                    className="h-28 w-auto rounded-md border border-border object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShots((prev) => prev.filter((p) => p !== s))}
-                    className="absolute right-1 top-1 rounded bg-background/90 px-1.5 text-xs"
-                    aria-label={`移除截圖 ${i + 1}`}
+            <ul className="flex flex-wrap gap-3" aria-label="已選的截圖">
+              <AnimatePresence initial={false}>
+                {shots.map((s, i) => (
+                  <motion.li
+                    key={s.preview}
+                    layout
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.8 }}
+                    className="relative"
                   >
-                    ✕
-                  </button>
-                </li>
-              ))}
+                    <img
+                      src={s.preview}
+                      alt={`截圖 ${i + 1}：${s.name}`}
+                      className="h-28 w-auto rounded-lg object-cover shadow-lg shadow-black/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShots((prev) => prev.filter((p) => p !== s))}
+                      className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/70 text-xs"
+                      aria-label={`移除截圖 ${i + 1}`}
+                    >
+                      ✕
+                    </button>
+                  </motion.li>
+                ))}
+              </AnimatePresence>
             </ul>
             <p className="text-muted">
               會用截圖建立任務（上方文字不會送出）。連續捲動的截圖可以一起上傳，重疊的歌只算一次。
@@ -189,7 +218,7 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
           </>
         )}
         {imageError && (
-          <p role="alert" className="text-red-600">
+          <p role="alert" className="text-danger">
             {imageError}
           </p>
         )}
@@ -197,7 +226,7 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
 
       <div className="flex items-center justify-between gap-4 text-sm">
         <span
-          className={!usingShots && (tooMany || unsupported) ? 'text-red-600' : 'text-muted'}
+          className={!usingShots && (tooMany || unsupported) ? 'text-danger' : 'text-subtle'}
           aria-live="polite"
         >
           {usingShots
@@ -208,19 +237,58 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
                 ? `YouTube 播放清單：會讀取前 ${LIMITS.maxTracksPerJob} 支可播放的影片`
                 : `${lines} / ${LIMITS.maxTracksPerJob} 行`}
         </span>
-        <button
+        <motion.button
           type="submit"
+          whileTap={{ scale: 0.96 }}
           disabled={busy || (!usingShots && (lines === 0 || tooMany || unsupported))}
-          className="rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-90 disabled:opacity-50"
+          className="rounded-full bg-accent px-7 py-3 text-base font-bold text-accent-ink transition hover:scale-[1.04] hover:bg-accent-hover disabled:scale-100 disabled:opacity-40"
         >
           {pending ? '建立中…' : '開始轉換'}
-        </button>
+        </motion.button>
       </div>
       {state.error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {state.error}
         </p>
       )}
     </form>
+  );
+}
+
+/**
+ * The sent lines, first as text where they were typed, then folding into a grid of small
+ * cards (a layout animation between the two arrangements) while the server creates the job
+ */
+function SubmittedLines({ lines }: { lines: string[] }) {
+  const [asCards, setAsCards] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setAsCards(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return (
+    <motion.ul
+      aria-hidden
+      exit={{ opacity: 0 }}
+      className={`absolute inset-0 overflow-hidden rounded-lg bg-surface-2 p-3 ${
+        asCards ? 'grid grid-cols-4 content-start gap-2 sm:grid-cols-6' : 'flex flex-col gap-0.5'
+      }`}
+    >
+      {lines.map((line, i) => (
+        <motion.li
+          key={i}
+          layout
+          transition={{ type: 'spring', stiffness: 260, damping: 26, delay: i * 0.035 }}
+          className={
+            asCards
+              ? 'flex aspect-square items-end overflow-hidden rounded-md bg-surface-3 p-1.5 text-[10px] leading-tight font-bold text-muted shadow-lg shadow-black/40'
+              : 'truncate px-1 font-mono text-sm leading-relaxed'
+          }
+        >
+          <motion.span layout="position" className="line-clamp-3">
+            {line}
+          </motion.span>
+        </motion.li>
+      ))}
+    </motion.ul>
   );
 }

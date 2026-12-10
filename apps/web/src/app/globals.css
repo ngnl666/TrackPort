@@ -1,39 +1,96 @@
 @import 'tailwindcss';
 
+/*
+ * Spotify-style dark theme (week 8): near-black surfaces, white type, Spotify green as the one
+ * accent. The app's own name and mark stay distinct from Spotify's (developer terms); the green
+ * on "建立 Spotify 播放清單" is Spotify's own button colour.
+ */
 :root {
-  --background: #fafafa;
-  --foreground: #18181b;
-  --muted: #71717a;
-  --card: #ffffff;
-  --border: #e4e4e7;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #09090b;
-    --foreground: #fafafa;
-    --muted: #a1a1aa;
-    --card: #18181b;
-    --border: #27272a;
-  }
+  color-scheme: dark;
+  --background: #121212;
+  --surface: #181818;
+  --surface-2: #242424;
+  --surface-3: #2e2e2e;
+  --foreground: #ffffff;
+  --muted: #b3b3b3;
+  --subtle: #8a8a8a;
+  --border: #2f2f2f;
+  --accent: #1db954;
+  --accent-hover: #1ed760;
+  --accent-ink: #000000;
+  --warning: #ffa42b;
+  --danger: #f3727f;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
-  --color-card: var(--card);
+  --color-subtle: var(--subtle);
   --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  /* Kept for older class names */
+  --color-card: var(--surface);
+  --font-sans:
+    var(--font-figtree), ui-sans-serif, system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC',
+    'Microsoft JhengHei', sans-serif;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    'PingFang TC',
-    'Noto Sans TC',
-    sans-serif;
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/* Loading shimmer for cards whose cover has not arrived */
+@keyframes shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+.shimmer {
+  background: linear-gradient(
+      100deg,
+      var(--surface-2) 30%,
+      var(--surface-3) 50%,
+      var(--surface-2) 70%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* Cards far below the fold skip layout and paint until they get close */
+.card-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+  }
 }

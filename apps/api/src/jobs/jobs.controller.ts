@@ -12,6 +12,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
   Sse,
@@ -22,6 +23,7 @@ import {
   ExportRequest,
   IdempotencyKey,
   isTerminalStatus,
+  ReorderRequest,
   ReviewTrackRequest,
   type CreateJobResponse,
   type ExportResponse,
@@ -135,6 +137,18 @@ export class JobsController {
       }
       throw err;
     }
+  }
+
+  /** The playlist order after the user dragged songs around */
+  @Put(':id/order')
+  @HttpCode(204)
+  @UseGuards(JobAccessGuard)
+  async reorder(@CurrentJob() job: JobRow, @Body() body: unknown): Promise<void> {
+    const parsed = ReorderRequest.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: 'invalid_request', message: '內容格式不正確' });
+    }
+    await this.jobs.reorder(job, parsed.data.trackIds);
   }
 
   /** Starts a YouTube export; progress arrives over SSE after the returned cursor */

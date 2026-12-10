@@ -33,6 +33,7 @@ export { failures, JobFailure, QuotaExhausted } from './errors.js';
 export { createRecordingFetch, HTTP_FETCH, type ExternalApiMode } from './http/recording-fetch.js';
 export { JobEventsService, jobEventsKey, type StoredJobEvent } from './job-events.service.js';
 export { loadJobTracks, toJobTrack } from './job-view.js';
+export { RedisRateLimiter } from './matching/rate-limiter.js';
 export { ARBITER, ClaudeArbiter, type Arbiter, type ArbiterVerdict } from './llm/arbiter.js';
 export { callCostUsd } from './llm/pricing.js';
 export {

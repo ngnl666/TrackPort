@@ -18,7 +18,7 @@ export function LogoutButton() {
           router.refresh();
         })
       }
-      className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-background disabled:opacity-50"
+      className="rounded-full border border-subtle/60 px-4 py-1.5 text-sm font-bold transition hover:scale-[1.04] hover:border-foreground disabled:opacity-50"
     >
       {pending ? '登出中…' : '登出'}
     </button>

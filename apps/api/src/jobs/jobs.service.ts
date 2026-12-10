@@ -206,6 +206,7 @@ export class JobsService {
       tracks: await loadJobTracks(this.db, job.id),
       eventsCursor,
       exports: await this.exportsOf(job.id),
+      shareSlug: job.shareSlug,
     };
   }
 
@@ -232,6 +233,39 @@ export class JobsService {
    * POST /jobs/:id/export. A conditional done -> exporting update lets exactly one of two
    * concurrent requests through; the worker then makes the export itself safe to retry.
    */
+  /**
+   * The playlist order the user dragged into place. Every track of the job, each once; the
+   * export adds songs in this order (a playlist created earlier keeps its order)
+   */
+  async reorder(job: JobRow, trackIds: string[]): Promise<void> {
+    if (job.status !== 'done' && job.status !== 'reviewing') {
+      throw apiError(HttpStatus.CONFLICT, {
+        code: 'job_busy',
+        message: '任務還在處理或匯出中，完成後才能調整順序',
+      });
+    }
+    const existing = await this.db
+      .select({ id: jobTracks.id })
+      .from(jobTracks)
+      .where(eq(jobTracks.jobId, job.id));
+    const known = new Set(existing.map((t) => t.id));
+    if (
+      new Set(trackIds).size !== trackIds.length ||
+      trackIds.length !== known.size ||
+      !trackIds.every((id) => known.has(id))
+    ) {
+      throw apiError(HttpStatus.UNPROCESSABLE_ENTITY, {
+        code: 'invalid_order',
+        message: '順序裡的歌和這個任務不一致，請重新整理頁面',
+      });
+    }
+    await this.db.transaction(async (tx) => {
+      for (const [i, id] of trackIds.entries()) {
+        await tx.update(jobTracks).set({ playlistOrder: i }).where(eq(jobTracks.id, id));
+      }
+    });
+  }
+
   async startExport(job: JobRow, userId: string, req: ExportRequest): Promise<ExportResponse> {
     const spotify = req.target === 'spotify';
     if (spotify ? !this.spotifyTokens || !this.spotifyAuth.configured : !this.tokens) {
@@ -269,16 +303,17 @@ export class JobsService {
         message: '請先連結 YouTube 帳號',
       });
     }
+    // Unticked tracks are left out of the playlist, so they need no review either
     const counts = await this.db
       .select({ status: jobTracks.status, n: sql<number>`count(*)::int` })
       .from(jobTracks)
-      .where(eq(jobTracks.jobId, job.id))
+      .where(and(eq(jobTracks.jobId, job.id), eq(jobTracks.included, true)))
       .groupBy(jobTracks.status);
     const count = (s: string) => counts.find((c) => c.status === s)?.n ?? 0;
     if (count('needs_review') > 0) {
       throw apiError(HttpStatus.CONFLICT, {
         code: 'review_pending',
-        message: `還有 ${count('needs_review')} 首待確認，確認或略過後才能匯出`,
+        message: `還有 ${count('needs_review')} 首待確認，確認、略過或取消勾選後才能匯出`,
       });
     }
     if (count('matched') === 0) {

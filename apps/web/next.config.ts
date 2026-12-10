@@ -9,6 +9,18 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: '4mb' },
   },
   partialPrefetching: true,
+  // Covers go through the image optimizer: one origin instead of the Cover Art Archive's two
+  // redirects (coverartarchive.org -> archive.org -> ia*.us.archive.org), resized to what the
+  // card shows and cached. Covers never change, so they are kept for 30 days
+  images: {
+    remotePatterns: [
+      { protocol: 'https', hostname: 'coverartarchive.org' },
+      { protocol: 'https', hostname: 'archive.org' },
+      { protocol: 'https', hostname: '**.archive.org' },
+      { protocol: 'https', hostname: 'i.ytimg.com' },
+    ],
+    minimumCacheTTL: 2_592_000,
+  },
   turbopack: {
     rules: {
       '*.css': {

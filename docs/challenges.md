@@ -385,7 +385,7 @@
 
 **學到的事**：API 測試驗證的是「資料對不對」，瀏覽器測試驗證的是「使用者實際走一遍會不會卡住」。測試環境要和開發環境完全隔離，包括看起來無害的計數器。
 
-相關：[`review-export.spec.ts`](../apps/web/e2e/review-export.spec.ts)、[`browser-server.mjs`](../apps/api/test/browser-server.mjs)、[`review-list.tsx`](../apps/web/src/app/jobs/[id]/review-list.tsx)
+相關：[`review-export.spec.ts`](../apps/web/e2e/review-export.spec.ts)、[`browser-server.mjs`](../apps/api/test/browser-server.mjs)、[`track-grid.tsx`](../apps/web/src/app/jobs/[id]/track-grid.tsx)（第 8 週起清單改成卡片，虛擬捲動換成 `content-visibility`）
 
 ---
 
@@ -421,6 +421,39 @@
 
 ---
 
+## 19. 效果做出來了，手機版 Lighthouse 只有 50 分
+
+**情境**：第 8 週把介面改成以封面為背景的卡片，加上 Motion 動畫與封面色的環境光。畫面很漂亮，但用 50 首的歌單量 Lighthouse（手機模擬、4 倍 CPU 降速）：任務頁效能 50 分（LCP 8.1 秒、TBT 1.2 秒），分享頁 50 分（TBT 1.7 秒）。驗收條件是效能與無障礙 ≥ 90。
+
+**任務**：找出慢在哪裡，在不拿掉第 8 週效果的前提下把分數拉回來。
+
+**行動**：
+
+- 先看 LCP 元素是誰，而不是猜：是背景那張模糊的封面。全寬的 `blur(90px)` 在降速手機上光繪製就約 1 秒，Lighthouse 歸類成「無法歸屬」的主執行緒時間。改成從封面的 12×12 縮圖取兩個主色畫漸層，效果接近、成本幾乎是零，也更符合「封面主色的環境漸層」這個需求本身。
+- 重新整理已完成的任務時，50 張卡片都在播進場動畫，標題也等淡入才算畫出來。改成只有「頁面開著時才出現的歌」會飛入。
+- Motion 的 `layoutId` 會在每次重新渲染時量測每張卡片的位置。改成只給正要放大的那張卡片，加上 `memo`，一張卡片勾選時其他 49 張不重畫。
+- 分享頁 50 列各有一個進場動畫，TBT 1.7 秒；靜態頁不需要，直接拿掉。
+- 分享頁的 LCP 是封面拼貼：Cover Art Archive 的圖要轉址兩次、跨三個網域。改走 Next.js 的圖片最佳化（同網域、WebP、縮到實際大小、快取 30 天），拼貼與縮圖用 250 px 的版本。
+- Console 的 404 來自沒有封面的專輯。改成比對時用 HEAD 確認有封面才存，畫面也不再先閃一下。
+- 候選影片（50 首 × 5 支）原本放在頁面 HTML 裡，只有點開卡片才用得到，改成載入後再抓；詳細面板與排序清單在用到時才載入。
+
+**結果**：
+
+| 頁面                         | 修正前                        | 修正後                             |
+| ---------------------------- | ----------------------------- | ---------------------------------- |
+| 任務頁（50 首）效能          | 50（LCP 8.1 s、TBT 1,210 ms） | 87–90（LCP 3.7 s、TBT 100–150 ms） |
+| 分享頁效能                   | 50（LCP 6.4 s、TBT 1,720 ms） | 89–99（TBT 120–140 ms）            |
+| 無障礙／最佳做法（三個頁面） | 98–100／96–100                | 100／100                           |
+| 降速手機捲動 50 張卡片       | —                             | p95 16.8 ms（60 fps）              |
+
+任務頁停在 90 上下：內容要等 API 回應才串流進頁面，Lighthouse 把 256 KB 的 JS 算進 LCP 的關鍵路徑；桌機模擬是 99。
+
+**學到的事**：效能問題先找量測工具指出的元素，往往不是直覺以為的地方（這次不是 JS 動畫，而是一個 CSS 模糊）。「漂亮」和「快」多半不衝突，差在效果用什麼方式實作；而且每個改動都要再量一次，`display: optional` 這種看似合理的改法就沒有任何差別，量完就退掉。
+
+相關：[ADR-0011](adr/0011-cards-covers-and-motion.md)、[`cover-colors.ts`](../apps/web/src/lib/cover-colors.ts)、[`track-card.tsx`](../apps/web/src/app/jobs/[id]/track-card.tsx)、[`cover.tsx`](../apps/web/src/components/cover.tsx)
+
+---
+
 ## 其他設定類問題（簡述）
 
 - **Google OAuth `redirect_uri_mismatch`**：程式送出的回呼網址必須和 Google Console 登記的一字不差（含 http／https、結尾斜線）。
@@ -431,4 +464,6 @@
 - **ioredis 6 的 `FT.SEARCH` 回傳格式不同**：預設用 RESP3，結果是 `results` / `extra_attributes` 的鍵值對，不是 RESP2 的平面陣列；解析兩種都接受。
 - **Grafana 的完成數一開始是 0**：counter 第一次 `inc()` 才出現，Prometheus 的 `increase()` 沒有起點，重啟後的第一批任務永遠算不到。啟動時把已知的標籤組合先設成 0。
 - **一個指標讀取失敗讓整個 `/metrics` 回 500**：prom-client 同時序列化所有指標，`collect()` 拋錯就整頁失敗，而且錯誤計數會晚一次抓取才出現。改成先讀完 Redis 與佇列的數字（失敗只記一筆錯誤、保留上次的值），再序列化。
+- **表單送出的換行是 CRLF**：瀏覽器送出 `<textarea>` 時把換行改成 `\r\n`，只用 `\n` 切行的假解析器在歌名後留下 `\r`。真的解析器（Claude）不受影響，測試改成比對時去掉頭尾空白。
+- **串流頁面的 404 狀態碼是 200**：Partial Prerendering 先送出外殼、狀態碼已經是 200，之後 `notFound()` 只能換成「找不到」的畫面。關閉分享後的檢查改成看 API 的 404 與頁面內容。
 - **截圖上傳的大小上限有三層**：Next.js server action 預設 1 MB、Vercel 函式 4.5 MB、Nest 的 JSON 預設 100 KB。瀏覽器先縮圖到每張 1.3 MB 以內，API 只放寬 `/jobs`。

@@ -93,8 +93,34 @@ const PLATFORMS: Record<ExportTarget, Platform> = {
   },
 };
 
-const alertClass =
-  'rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200';
+const alertClass = 'rounded-lg bg-danger/15 px-4 py-2.5 text-sm text-danger';
+
+/** Each platform's own button colour: Spotify's green, YouTube on white */
+const BUTTON: Record<ExportTarget, string> = {
+  spotify: 'bg-accent text-accent-ink hover:bg-accent-hover',
+  youtube: 'bg-foreground text-black',
+};
+
+const ICON: Record<ExportTarget, React.ReactNode> = {
+  youtube: (
+    <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
+      <rect x="2" y="5" width="20" height="14" rx="4" fill="#ff0033" />
+      <path d="M10 9v6l5-3z" fill="#fff" />
+    </svg>
+  ),
+  spotify: (
+    <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
+      <circle cx="12" cy="12" r="10" fill="#1db954" />
+      <path
+        d="M7 9.5c3.5-1 7.5-.6 10.5 1M7.6 12.6c2.9-.8 6-.4 8.5 1M8.3 15.5c2.3-.6 4.6-.3 6.6.8"
+        stroke="#000"
+        strokeWidth="1.6"
+        fill="none"
+        strokeLinecap="round"
+      />
+    </svg>
+  ),
+};
 
 /**
  * Export to one platform. The platform's permission is asked for only here (incremental
@@ -148,7 +174,9 @@ function PlatformExport({
 
   return (
     <section aria-label={`匯出到 ${p.name}`} className="flex flex-col gap-3">
-      <h3 className="font-medium">匯出到 {p.name}</h3>
+      <h2 className="flex items-center gap-2 text-base font-extrabold">
+        {ICON[target]}匯出到 {p.name}
+      </h2>
 
       {outcome && !exporting && (
         <p role="status" className={outcome.ok ? 'text-muted' : alertClass}>
@@ -163,7 +191,12 @@ function PlatformExport({
       {saved?.playlistUrl && (
         <p>
           {mine ? '正在更新播放清單' : '已匯出'}：
-          <a href={saved.playlistUrl} target="_blank" rel="noreferrer" className="underline">
+          <a
+            href={saved.playlistUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="font-bold text-accent underline-offset-2 hover:underline"
+          >
             在 {p.name} 開啟
           </a>
         </p>
@@ -174,7 +207,7 @@ function PlatformExport({
       {children}
 
       {mine ? (
-        <p role="status" aria-live="polite">
+        <p role="status" aria-live="polite" className="font-bold">
           {progress
             ? `正在加入播放清單：${progress.added} / ${progress.total} ${p.unit}`
             : '準備匯出中…'}
@@ -183,7 +216,7 @@ function PlatformExport({
       ) : exporting ? (
         <p className="text-muted">另一個匯出正在進行，完成後就能匯出到 {p.name}。</p>
       ) : toReview > 0 ? (
-        <p className="text-muted">還有 {toReview} 首待確認，確認或略過後就能匯出。</p>
+        <p className="text-muted">還有 {toReview} 首待確認，確認、略過或取消勾選後就能匯出。</p>
       ) : matched === 0 ? (
         <p className="text-muted">沒有可以匯出的歌曲。</p>
       ) : !connected ? (
@@ -191,7 +224,7 @@ function PlatformExport({
           <p className="text-muted">{p.connectHint}</p>
           <a
             href={p.connectUrl(job.id)}
-            className="w-fit rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-90"
+            className={`w-fit rounded-full px-6 py-2.5 font-bold transition hover:scale-[1.04] ${BUTTON[target]}`}
           >
             {reauthorize ? `重新連結 ${p.name} 帳號` : `連結 ${p.name} 帳號`}
           </a>
@@ -214,7 +247,7 @@ function PlatformExport({
                   onChange={(e) => setTitle(e.target.value)}
                   maxLength={150}
                   required
-                  className="rounded-md border border-border bg-background px-2 py-1"
+                  className="rounded-md border border-transparent bg-surface-2 px-3 py-2 focus:border-foreground/40 focus:outline-none"
                 />
               </label>
               <label className="flex flex-col gap-1">
@@ -222,7 +255,7 @@ function PlatformExport({
                 <select
                   value={privacy}
                   onChange={(e) => setPrivacy(e.target.value as PlaylistPrivacy)}
-                  className="rounded-md border border-border bg-background px-2 py-1"
+                  className="rounded-md border border-transparent bg-surface-2 px-3 py-2 focus:border-foreground/40 focus:outline-none"
                 >
                   {p.privacy.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -236,7 +269,7 @@ function PlatformExport({
           <button
             type="submit"
             disabled={starting}
-            className="w-fit rounded-md bg-foreground px-4 py-2 font-medium text-background hover:opacity-90 disabled:opacity-50"
+            className={`w-fit rounded-full px-6 py-2.5 font-bold transition hover:scale-[1.04] disabled:scale-100 disabled:opacity-50 ${BUTTON[target]}`}
           >
             {saved?.playlistUrl
               ? '更新播放清單（只加入還沒有的歌）'
@@ -267,8 +300,8 @@ function MissingSongs({
     .map((position) => tracks.find((t) => t.position === position))
     .filter((t): t is JobTrack => !!t);
   return (
-    <div className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950">
-      <p className="font-medium">{platform.missingTitle(missing.length)}</p>
+    <div className="flex flex-col gap-1 rounded-lg bg-warning/10 px-4 py-3">
+      <p className="font-bold text-warning">{platform.missingTitle(missing.length)}</p>
       <ul className="flex flex-col gap-1" aria-label={`沒有加入 ${platform.name} 清單的歌`}>
         {missing.map((t) => (
           <li key={t.id} className="flex flex-wrap items-baseline gap-x-2">
@@ -281,7 +314,7 @@ function MissingSongs({
               href={platform.searchUrl(t)}
               target="_blank"
               rel="noreferrer"
-              className="text-xs underline"
+              className="text-xs text-subtle underline-offset-2 hover:text-foreground hover:underline"
             >
               {platform.searchLabel}
             </a>
@@ -322,7 +355,7 @@ export function ExportPanel({
   const shared = { job, toReview, matched, progress, onExport };
   const showSpotify = connections.spotify.available || !!outcomes.spotify || !!job.exports.spotify;
   return (
-    <div className="flex flex-col gap-5 rounded-lg border border-border bg-card p-4 text-sm">
+    <div className="grid gap-6 rounded-2xl bg-surface/80 p-5 text-sm ring-1 ring-white/5 backdrop-blur sm:grid-cols-2 sm:p-6">
       <PlatformExport
         {...shared}
         target="youtube"
@@ -339,7 +372,6 @@ export function ExportPanel({
       </PlatformExport>
       {showSpotify && (
         <>
-          <hr className="border-border" />
           <PlatformExport
             {...shared}
             target="spotify"

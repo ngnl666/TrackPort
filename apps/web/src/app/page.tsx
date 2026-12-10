@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { fetchSession, loginUrl } from '@/lib/api';
 import { CreateJobForm } from './create-job-form';
+import { HeroCovers } from './hero-covers';
 import { LogoutButton } from './logout-button';
 
 const LOGIN_MESSAGES: Record<string, string> = {
@@ -12,17 +13,31 @@ const LOGIN_MESSAGES: Record<string, string> = {
 
 export default function Home({ searchParams }: PageProps<'/'>) {
   return (
-    <div className="flex flex-col gap-8">
-      <section>
-        <h1 className="text-2xl font-semibold">TrackPort</h1>
-        <p className="mt-2 text-muted">
-          把文字、截圖或 YouTube 歌單轉成 YouTube 或 Spotify 播放清單。
-        </p>
-      </section>
-      <Suspense fallback={<p className="text-muted">載入中…</p>}>
-        <LoginNotice searchParams={searchParams} />
-        <Account />
-      </Suspense>
+    <div className="relative overflow-hidden">
+      {/* Green glow behind the hero, fading into the page */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[520px] bg-gradient-to-b from-accent/25 via-accent/5 to-transparent"
+      />
+      <div className="mx-auto flex max-w-3xl flex-col gap-10 px-4 pt-12 pb-20 sm:pt-16">
+        <section className="flex flex-col gap-6 sm:flex-row sm:items-center">
+          <div className="flex-1">
+            <h1 className="text-4xl leading-tight font-extrabold tracking-tight text-balance sm:text-5xl">
+              任何歌單，
+              <br />
+              一鍵變成播放清單
+            </h1>
+            <p className="mt-4 text-base text-muted">
+              貼上文字、截圖或 YouTube 歌單，AI 認出每一首歌，幫你建好 YouTube 或 Spotify 播放清單。
+            </p>
+          </div>
+          <HeroCovers />
+        </section>
+        <Suspense fallback={<p className="text-muted">載入中…</p>}>
+          <LoginNotice searchParams={searchParams} />
+          <Account />
+        </Suspense>
+      </div>
     </div>
   );
 }
@@ -32,10 +47,7 @@ async function LoginNotice({ searchParams }: Pick<PageProps<'/'>, 'searchParams'
   const message = typeof login === 'string' ? LOGIN_MESSAGES[login] : undefined;
   if (!message) return null;
   return (
-    <p
-      role="alert"
-      className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-    >
+    <p role="alert" className="rounded-lg bg-danger/15 px-4 py-3 text-sm text-danger">
       {message}
     </p>
   );
@@ -48,7 +60,7 @@ async function Account() {
     return (
       <a
         href={loginUrl}
-        className="inline-flex w-fit items-center rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background hover:opacity-90"
+        className="inline-flex w-fit items-center rounded-full bg-accent px-8 py-3.5 text-base font-bold text-accent-ink transition hover:scale-[1.04] hover:bg-accent-hover"
       >
         使用 Google 登入
       </a>
@@ -63,18 +75,26 @@ async function Account() {
   });
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">
+    <section className="flex flex-col gap-5 rounded-2xl bg-surface/90 p-5 shadow-2xl shadow-black/50 ring-1 ring-white/5 backdrop-blur sm:p-6">
       <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="font-medium">{me.name ?? me.email}</p>
-          <p className="text-sm text-muted">
-            {me.email}
-            {me.role === 'admin' && ' · 管理者'}
-          </p>
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden
+            className="grid size-10 place-items-center rounded-full bg-surface-3 text-base font-bold"
+          >
+            {(me.name ?? me.email).slice(0, 1).toUpperCase()}
+          </span>
+          <div>
+            <p className="font-bold">{me.name ?? me.email}</p>
+            <p className="text-sm text-muted">
+              {me.email}
+              {me.role === 'admin' && ' · 管理者'}
+            </p>
+          </div>
         </div>
         <LogoutButton />
       </div>
-      <p className="text-sm">
+      <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs font-bold text-muted">
         {usage.remaining === null
           ? '管理者帳號不限次數'
           : usage.remaining > 0

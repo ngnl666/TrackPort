@@ -112,6 +112,8 @@ export const conversionJobs = pgTable(
     idempotencyKey: text('idempotency_key').notNull(),
     quotaRefunded: boolean('quota_refunded').notNull().default(false),
     error: text('error'),
+    /** Public read-only link /s/{shareSlug}; null until the owner shares the job */
+    shareSlug: text('share_slug').unique(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -185,6 +187,10 @@ export const jobTracks = pgTable(
     matchSource: matchSource('match_source'),
     /** For a YouTube playlist source: the video this track came from, tried before searching */
     sourceVideoId: text('source_video_id'),
+    /** The user's checkbox: unticked tracks stay matched but are left out of exports */
+    included: boolean('included').notNull().default(true),
+    /** Playlist order the user dragged into place; null = position (the order pasted) */
+    playlistOrder: integer('playlist_order'),
   },
   (t) => [unique('job_tracks_job_position_uq').on(t.jobId, t.position)],
 );
@@ -218,6 +224,8 @@ export const canonicalTracks = pgTable(
     artist: text('artist').notNull(),
     title: text('title').notNull(),
     durationMs: integer('duration_ms'),
+    /** MusicBrainz release group (album or single) for the cover: Cover Art Archive by this id */
+    releaseGroupMbid: text('release_group_mbid'),
     createdAt: createdAt(),
   },
   (t) => [index('canonical_tracks_isrc_idx').on(t.isrc)],

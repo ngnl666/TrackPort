@@ -21,7 +21,22 @@ async function convert(page: Page, lines: string[]) {
   return page.url().split('/').at(-1)!;
 }
 
-test('paste a playlist, fix the unclear song, create the YouTube playlist', async ({
+/** Every song card on the job page (the button that opens it) */
+const cards = (page: Page) =>
+  page.getByRole('list', { name: '曲目' }).getByRole('button', { name: /^第 \d+ 首：/ });
+const card = (page: Page, n: number) =>
+  page.getByRole('button', { name: new RegExp(`^第 ${n} 首：`) });
+
+/** The test YouTube account's playlist made for this job */
+async function playlistOf(request: APIRequestContext, jobId: string) {
+  const lists = (await (await request.get(`${API}/__e2e/playlists`)).json()) as {
+    description: string;
+    videos: string[];
+  }[];
+  return lists.filter((l) => l.description.includes(jobId));
+}
+
+test('paste a playlist, fix the unclear song in its card, create the YouTube playlist', async ({
   page,
   request,
 }) => {
@@ -33,29 +48,31 @@ test('paste a playlist, fix the unclear song, create the YouTube playlist', asyn
     `Beta - second song ${run}`,
   ]);
 
-  // The unclear song waits for review, and its row opens on its own
-  await expect(page.getByText('待確認').first()).toBeVisible();
-  const paste = page.getByLabel('第 2 首：貼上 YouTube 影片網址');
+  // The unclear song waits for review: its card opens into the detail panel
+  await expect(card(page, 2)).toHaveAccessibleName(/待確認/);
+  await card(page, 2).click();
+  const dialog = page.getByRole('dialog', { name: /^第 2 首/ });
+  const paste = dialog.getByLabel('第 2 首：貼上 YouTube 影片網址');
   await paste.fill('https://youtu.be/picked00001');
   await paste.press('Enter');
   // The pick shows at once (optimistic) and the job settles as done
-  await expect(page.getByText('人工確認')).toBeVisible();
+  await expect(dialog.getByText(/^人工確認/)).toBeVisible();
+  await dialog.getByRole('button', { name: '關閉' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(card(page, 2)).toHaveAccessibleName(/人工確認/);
+  await expect(card(page, 2)).toBeFocused();
 
-  const create = page.getByRole('button', { name: '建立 YouTube 播放清單（3 支影片）' });
-  await create.click();
-  await expect(page.getByRole('link', { name: '在 YouTube 開啟', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '建立 YouTube 播放清單（3 支影片）' }).click();
+  // The link shows as soon as the playlist exists; "已匯出" once every song is in
+  await expect(page.getByText('已匯出')).toBeVisible();
 
-  const lists = (await (await request.get(`${API}/__e2e/playlists`)).json()) as {
-    description: string;
-    videos: string[];
-  }[];
-  const mine = lists.filter((l) => l.description.includes(jobId));
+  const mine = await playlistOf(request, jobId);
   expect(mine).toHaveLength(1);
   expect(mine[0]!.videos).toHaveLength(3);
   expect(mine[0]!.videos).toContain('picked00001');
 });
 
-test('a long list renders only the rows near the screen, and the keyboard still reaches every row', async ({
+test('45 cards: the keyboard reaches every song, Space leaves one out, and the export skips it', async ({
   page,
   request,
 }) => {
@@ -64,31 +81,105 @@ test('a long list renders only the rows near the screen, and the keyboard still 
   const lines = Array.from({ length: 45 }, (_, i) =>
     i === 39 ? `Someone - vague tune ${run}` : `Artist ${i} - song ${i} ${run}`,
   );
-  await convert(page, lines);
-  // Settled: everything matched but the one song waiting for review
+  const jobId = await convert(page, lines);
   await expect(page.getByText('45 首歌，已找到 44 首')).toBeVisible();
+  await expect(cards(page)).toHaveCount(45);
 
-  const list = page.getByRole('list', { name: '曲目' });
-  const rows = list.locator(':scope > li[data-key]');
-  expect(await rows.count()).toBeLessThan(45);
+  // One tab stop for the whole grid: the song waiting for review (no. 40)
+  await expect(card(page, 40)).toHaveAttribute('tabindex', '0');
+  await expect(card(page, 1)).toHaveAttribute('tabindex', '-1');
+  await card(page, 40).focus();
 
-  // The song waiting for review (no. 40) is the keyboard's home row, far below the screen:
-  // focusing the list scrolls to it and focuses it
-  await list.focus();
-  const row40 = list.locator('li[aria-posinset="40"]');
-  await expect(row40).toBeFocused();
-  await expect(row40).toBeInViewport();
-  await expect(row40).toHaveAttribute('aria-setsize', '45');
+  // Space unticks it: it needs no review any more, and the export unlocks without it
+  await page.keyboard.press(' ');
+  await expect(card(page, 40)).toHaveAccessibleName(/未勾選/);
+  await expect(
+    page.getByRole('button', { name: '建立 YouTube 播放清單（44 支影片）' }),
+  ).toBeVisible();
 
-  await page.keyboard.press('ArrowUp');
-  await expect(list.locator('li[aria-posinset="39"]')).toBeFocused();
+  // Arrows, Home and End reach every card and bring it on screen
+  await page.keyboard.press('ArrowLeft');
+  await expect(card(page, 39)).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(card(page, 1)).toBeFocused();
+  await expect(card(page, 1)).toBeInViewport();
+  await page.keyboard.press('End');
+  await expect(card(page, 45)).toBeFocused();
+  await expect(card(page, 45)).toBeInViewport();
 
-  // All the way up: every row is reachable, and the list never renders everything at once
-  for (let i = 0; i < 38; i++) await page.keyboard.press('k');
-  const row1 = list.locator('li[aria-posinset="1"]');
-  await expect(row1).toBeFocused();
-  await expect(row1).toBeInViewport();
-  expect(await rows.count()).toBeLessThan(45);
+  // Enter opens the song; Esc closes it and puts focus back on its card
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: /^第 45 首/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(card(page, 45)).toBeFocused();
+
+  await page.getByRole('button', { name: '建立 YouTube 播放清單（44 支影片）' }).click();
+  // The link shows as soon as the playlist exists; "已匯出" once every song is in
+  await expect(page.getByText('已匯出')).toBeVisible();
+  const [playlist] = await playlistOf(request, jobId);
+  expect(playlist!.videos).toHaveLength(44);
+  expect(playlist!.videos).not.toContain('unrelated01');
+});
+
+test('the playlist order is saved, and the shared page shows the ticked songs in that order', async ({
+  page,
+  request,
+}) => {
+  const run = await runId(request);
+  await signIn(page);
+  const jobId = await convert(page, [`A - one ${run}`, `B - two ${run}`, `C - three ${run}`]);
+  await expect(page.getByText('3 首歌，已找到 3 首')).toBeVisible();
+
+  // Move "one" to the bottom with the keyboard; the order survives a reload
+  await page.getByRole('button', { name: '調整順序' }).click();
+  await page.getByRole('button', { name: new RegExp(`移動「one ${run}`) }).focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByText(`one ${run} 移到第 3 首`)).toBeAttached();
+  // Saved on the API (the page's cookie works there too)
+  await expect
+    .poll(async () => {
+      const job = (await (await page.request.get(`${API}/jobs/${jobId}`)).json()) as {
+        tracks: { title: string }[];
+      };
+      // A form post turns line breaks into CRLF; the fake parser keeps the \r
+      return job.tracks.map((t) => t.title.trim());
+    })
+    .toEqual([`two ${run}`, `three ${run}`, `one ${run}`]);
+  await page.reload();
+  await expect(card(page, 1)).toHaveAccessibleName(new RegExp(`two ${run}`));
+  await expect(card(page, 3)).toHaveAccessibleName(new RegExp(`one ${run}`));
+
+  // Leave "three" out with its checkbox
+  await page.getByRole('checkbox', { name: `加入播放清單：three ${run}` }).click();
+  await expect(card(page, 2)).toHaveAccessibleName(/未勾選/);
+
+  await page.getByRole('button', { name: '分享' }).click();
+  const notice = await page.getByRole('status').filter({ hasText: '已複製分享連結' }).textContent();
+  const url = notice!.match(/https?:\/\/\S+/)![0];
+
+  // The public page: no account needed, only the ticked songs, in playlist order
+  const visitor = await page.context().browser()!.newPage();
+  await visitor.goto(url);
+  await expect(visitor.getByRole('heading', { name: '2 首歌' })).toBeVisible();
+  const titles = await visitor.getByRole('list', { name: '曲目' }).locator('li').allInnerTexts();
+  expect(titles[0]).toContain(`two ${run}`);
+  expect(titles[1]).toContain(`one ${run}`);
+  const image = await request.get(`${url}/opengraph-image`);
+  expect(image.status()).toBe(200);
+  expect(image.headers()['content-type']).toBe('image/png');
+  await visitor.close();
+
+  // Turned off: the link stops working
+  await page.getByRole('button', { name: '停止分享' }).click();
+  await expect(page.getByText('已關閉分享連結')).toBeVisible();
+  const slug = url.split('/s/')[1]!;
+  expect((await request.get(`${API}/share/${slug}`)).status()).toBe(404);
+  const gone = await page.context().browser()!.newPage();
+  await gone.goto(url);
+  await expect(gone.getByRole('heading', { name: '找不到這個頁面' })).toBeVisible();
+  await gone.close();
 });
 
 test('a screenshot pasted with ⌘V / Ctrl+V becomes a job', async ({ page, request }) => {

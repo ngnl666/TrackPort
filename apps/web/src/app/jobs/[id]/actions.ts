@@ -5,8 +5,10 @@ import {
   ExportRequest,
   ExportResponse,
   JobTracksResponse,
+  ReorderRequest,
   ReviewTrackRequest,
   ReviewTrackResponse,
+  ShareResponse,
 } from '@trackport/contracts';
 import { cookies } from 'next/headers';
 import { API_URL } from '@/lib/api';
@@ -16,7 +18,7 @@ export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string
 /** BFF: the API call with the user's cookie; errors come back as data for the UI to show */
 async function callApi<T>(
   path: string,
-  init: { method: 'GET' | 'PATCH' | 'POST'; body?: unknown },
+  init: { method: 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE'; body?: unknown },
   parse: (json: unknown) => T,
 ): Promise<ActionResult<T>> {
   const cookieHeader = (await cookies()).toString();
@@ -30,7 +32,7 @@ async function callApi<T>(
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     cache: 'no-store',
   });
-  if (res.ok) return { ok: true, data: parse(await res.json()) };
+  if (res.ok) return { ok: true, data: parse(res.status === 204 ? null : await res.json()) };
   if (res.status === 401)
     return { ok: false, error: '登入已過期，請重新登入', code: 'unauthorized' };
   const err = ApiErrorBody.safeParse(await res.json().catch(() => null));
@@ -67,4 +69,20 @@ export async function startExport(jobId: string, request: ExportRequest) {
   return callApi(`${jobPath(jobId)}/export`, { method: 'POST', body: body.data }, (j) =>
     ExportResponse.parse(j),
   );
+}
+
+/** The playlist order after a drag; every track id of the job */
+export async function reorderTracks(jobId: string, trackIds: string[]) {
+  const body = ReorderRequest.safeParse({ trackIds });
+  if (!body.success) return { ok: false as const, error: '內容格式不正確' };
+  return callApi(`${jobPath(jobId)}/order`, { method: 'PUT', body: body.data }, () => null);
+}
+
+/** Turns the public page on (the same link every time) */
+export async function shareJob(jobId: string) {
+  return callApi(`${jobPath(jobId)}/share`, { method: 'POST' }, (j) => ShareResponse.parse(j));
+}
+
+export async function unshareJob(jobId: string) {
+  return callApi(`${jobPath(jobId)}/share`, { method: 'DELETE' }, () => null);
 }

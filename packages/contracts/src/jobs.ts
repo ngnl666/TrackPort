@@ -115,6 +115,15 @@ export const JobTrack = z.object({
     .nullable(),
   /** song.link page for the selected video */
   songlinkUrl: z.url().nullable(),
+  /**
+   * Album or single cover from the Cover Art Archive, when MusicBrainz knows the release.
+   * Clients fall back to the selected video's thumbnail (youtubeThumbnail)
+   */
+  coverUrl: z.url().nullable(),
+  /** The user's checkbox: false = stays matched but is left out of exports */
+  included: z.boolean(),
+  /** Place in the playlist (0-based); equals position until the user drags songs around */
+  order: z.number().int().nonnegative(),
 });
 export type JobTrack = z.infer<typeof JobTrack>;
 
@@ -153,6 +162,8 @@ export const JobResponse = z.object({
     youtube: PlaylistExport.nullable(),
     spotify: PlaylistExport.nullable(),
   }),
+  /** The public page /s/{shareSlug}; null while the job is not shared */
+  shareSlug: z.string().nullable(),
 });
 export type JobResponse = z.infer<typeof JobResponse>;
 
@@ -187,6 +198,8 @@ export const ReviewTrackRequest = z.discriminatedUnion('action', [
   z.object({ action: z.literal('select'), candidateId: z.uuid() }),
   z.object({ action: z.literal('video'), video: z.string().trim().min(1).max(300) }),
   z.object({ action: z.literal('skip') }),
+  /** Tick or untick: an unticked track needs no review and is left out of exports */
+  z.object({ action: z.literal('include'), included: z.boolean() }),
 ]);
 export type ReviewTrackRequest = z.infer<typeof ReviewTrackRequest>;
 
@@ -271,3 +284,32 @@ export const ApiErrorBody = z.object({
   resetsAt: z.iso.datetime({ offset: true }).optional(),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
+
+/** PUT /jobs/:id/order: every track id of the job, in the new playlist order */
+export const ReorderRequest = z.object({
+  trackIds: z.array(z.uuid()).min(1).max(LIMITS.maxTracksPerJob),
+});
+export type ReorderRequest = z.infer<typeof ReorderRequest>;
+
+/** POST /jobs/:id/share: the public read-only page's slug (the same one on every call) */
+export const ShareResponse = z.object({ slug: z.string() });
+export type ShareResponse = z.infer<typeof ShareResponse>;
+
+/** One song on a shared page: only what the playlist shows, nothing about the owner */
+export const SharedTrack = z.object({
+  id: z.uuid(),
+  artist: z.string().nullable(),
+  title: z.string(),
+  coverUrl: z.url().nullable(),
+  youtube: z.object({ videoId: z.string(), url: z.url() }).nullable(),
+  songlinkUrl: z.url().nullable(),
+});
+export type SharedTrack = z.infer<typeof SharedTrack>;
+
+/** GET /share/:slug, public: the ticked, matched songs in playlist order */
+export const SharedPlaylist = z.object({
+  slug: z.string(),
+  createdAt: z.iso.datetime({ offset: true }),
+  tracks: z.array(SharedTrack),
+});
+export type SharedPlaylist = z.infer<typeof SharedPlaylist>;

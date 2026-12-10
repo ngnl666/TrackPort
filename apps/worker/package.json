@@ -21,7 +21,8 @@
     "eval:label": "node --env-file-if-exists=../../.env scripts/label.ts",
     "scache:curve": "node scripts/scache-curve.ts",
     "scache:audit": "node --env-file-if-exists=../../.env scripts/scache-audit.ts",
-    "scache:cost": "node --env-file-if-exists=../../.env scripts/scache-cost.ts"
+    "scache:cost": "node --env-file-if-exists=../../.env scripts/scache-cost.ts",
+    "covers:backfill": "node --env-file-if-exists=../../.env scripts/covers-backfill.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

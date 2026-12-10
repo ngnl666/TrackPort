@@ -11,7 +11,8 @@ import {
 export const METRICS = Symbol.for('trackport.metrics');
 
 export type CacheLayer = 'mapping' | 'search' | 'semantic' | 'exact_image';
-export type ExternalService = 'youtube' | 'claude' | 'musicbrainz' | 'spotify' | 'google' | 'other';
+export type ExternalService =
+  'youtube' | 'claude' | 'musicbrainz' | 'coverart' | 'spotify' | 'google' | 'other';
 
 /** Readings taken at scrape time (Redis counters, queue sizes), not counted as they happen */
 export interface MetricsSources {
@@ -172,6 +173,7 @@ export function serviceOf(url: string): ExternalService {
   const { hostname, pathname } = new URL(url);
   if (hostname === 'api.anthropic.com') return 'claude';
   if (hostname.endsWith('musicbrainz.org')) return 'musicbrainz';
+  if (hostname === 'coverartarchive.org') return 'coverart';
   if (hostname.endsWith('spotify.com')) return 'spotify';
   if (hostname === 'www.googleapis.com' && pathname.startsWith('/youtube')) return 'youtube';
   if (hostname.endsWith('google.com') || hostname.endsWith('googleapis.com')) return 'google';

@@ -12,6 +12,7 @@ import {
   users,
   type Database,
 } from '@trackport/db';
+import { playlistOrder } from '../job-view.js';
 import {
   SPOTIFY_CLIENTS,
   spotifyPlaylistUrl,
@@ -317,7 +318,7 @@ export class ExportProcessor {
     };
   }
 
-  /** Matched tracks in playlist order; a video listed twice is added once */
+  /** Ticked, matched tracks in playlist order; a video listed twice is added once */
   private async selectedVideos(jobId: string): Promise<Items> {
     const rows = await this.db
       .select({ videoId: trackCandidates.externalId, position: jobTracks.position })
@@ -327,10 +328,11 @@ export class ExportProcessor {
         and(
           eq(jobTracks.jobId, jobId),
           eq(jobTracks.status, 'matched'),
+          eq(jobTracks.included, true),
           eq(trackCandidates.provider, 'youtube'),
         ),
       )
-      .orderBy(asc(jobTracks.position));
+      .orderBy(asc(playlistOrder), asc(jobTracks.position));
     const positionsOf = new Map<string, number[]>();
     for (const r of rows)
       positionsOf.set(r.videoId, [...(positionsOf.get(r.videoId) ?? []), r.position]);

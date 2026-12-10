@@ -10,6 +10,8 @@ import {
   JobTracksResponse,
   MeResponse,
   ReviewTrackResponse,
+  SharedPlaylist,
+  ShareResponse,
 } from '@trackport/contracts';
 import {
   and,
@@ -453,6 +455,75 @@ describe('Review and YouTube export (e2e)', () => {
     expect((await settle(jobId)).status).toBe('reviewing');
     const refused = await startExport(jobId).expect(409);
     expect(refused.body.code).toBe('review_pending');
+  });
+
+  it('settles the job when a song waiting for review is unticked, and reopens it when ticked', async () => {
+    const res = await post(`Fine - song ${RUN}\nLost - vague one ${RUN}`).expect(202);
+    const jobId = CreateJobResponse.parse(res.body).jobId;
+    expect((await settle(jobId)).status).toBe('reviewing');
+    const lost = (await getJob(jobId)).tracks.find((t) => t.status === 'needs_review')!;
+    expect(lost.included).toBe(true);
+
+    const off = ReviewTrackResponse.parse(
+      (await patch(jobId, lost.id, { action: 'include', included: false }).expect(200)).body,
+    );
+    expect(off).toMatchObject({ jobStatus: 'done', track: { included: false } });
+    // The match stays: ticking it again brings the review back
+    expect(off.track.status).toBe('needs_review');
+    const on = ReviewTrackResponse.parse(
+      (await patch(jobId, lost.id, { action: 'include', included: true }).expect(200)).body,
+    );
+    expect(on.jobStatus).toBe('reviewing');
+  });
+
+  let orderedJobId: string;
+
+  it('exports only the ticked songs, in the order they were dragged into', async () => {
+    const lines = [`D - first ${RUN}`, `E - second ${RUN}`, `F - third ${RUN}`];
+    orderedJobId = CreateJobResponse.parse((await post(lines.join('\n')).expect(202)).body).jobId;
+    const [first, second, third] = (await settle(orderedJobId)).tracks;
+
+    await http()
+      .put(`/jobs/${orderedJobId}/order`)
+      .set('Cookie', cookies[0]!)
+      .send({ trackIds: [first!.id, second!.id] })
+      .expect(422);
+    await http()
+      .put(`/jobs/${orderedJobId}/order`)
+      .set('Cookie', cookies[0]!)
+      .send({ trackIds: [third!.id, second!.id, first!.id] })
+      .expect(204);
+    await patch(orderedJobId, second!.id, { action: 'include', included: false }).expect(200);
+
+    const job = await getJob(orderedJobId);
+    expect(job.tracks.map((t) => [t.id, t.order])).toEqual([
+      [third!.id, 0],
+      [second!.id, 1],
+      [first!.id, 2],
+    ]);
+    await startExport(orderedJobId).expect(202);
+    expect((await settle(orderedJobId)).status).toBe('done');
+    const playlist = [...youtubeAccount.playlists.values()].find((p) =>
+      p.description.includes(orderedJobId),
+    );
+    expect(playlist!.videos).toEqual([third!.youtube!.videoId, first!.youtube!.videoId]);
+  });
+
+  it('shares a read-only page of the ticked songs, and turns it off', async () => {
+    const share = () => http().post(`/jobs/${orderedJobId}/share`).set('Cookie', cookies[0]!);
+    const { slug } = ShareResponse.parse((await share().expect(201)).body);
+    expect(ShareResponse.parse((await share().expect(201)).body).slug).toBe(slug);
+    await http().post(`/jobs/${orderedJobId}/share`).set('Cookie', cookies[1]!).expect(404);
+
+    // No cookie: the page is public, and shows nothing about the owner
+    const page = await http().get(`/share/${slug}`).expect(200);
+    const playlist = SharedPlaylist.parse(page.body);
+    expect(playlist.tracks.map((t) => t.title)).toEqual([`third ${RUN}`, `first ${RUN}`]);
+    expect(JSON.stringify(page.body)).not.toMatch(/review0@example\.com|userId/);
+
+    await http().delete(`/jobs/${orderedJobId}/share`).set('Cookie', cookies[0]!).expect(204);
+    await http().get(`/share/${slug}`).expect(404);
+    await http().get('/share/not-a-slug').expect(404);
   });
 
   it('resumes SSE after the cursor of the snapshot, not from the start', async () => {

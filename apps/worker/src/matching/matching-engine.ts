@@ -124,6 +124,7 @@ export class MatchingEngine {
         artist: recording.artist,
         title: recording.title,
         durationMs: recording.durationMs,
+        releaseGroupMbid: recording.releaseGroupMbid,
       });
       await this.deps.mappings.linkAlias(key, canonicalTrackId);
       const mapped =

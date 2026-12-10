@@ -12,18 +12,34 @@ import {
   type ReviewCandidate,
   type ReviewTrackRequest,
 } from '@trackport/contracts';
-import { startTransition, useEffect, useOptimistic, useReducer, useState } from 'react';
+import { motion } from 'motion/react';
+import dynamic from 'next/dynamic';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useOptimistic,
+  useReducer,
+  useState,
+} from 'react';
 import { API_URL, csvUrl } from '@/lib/api';
-import { loadReviewTracks, reviewTrack, startExport } from './actions';
+import { readPendingLines } from '@/lib/pending-lines';
+import { stopPreview } from '@/lib/preview';
+import {
+  loadReviewTracks,
+  reorderTracks,
+  reviewTrack,
+  shareJob,
+  startExport,
+  unshareJob,
+} from './actions';
 import { ExportPanel, type ExportProgress } from './export-panel';
-import { ReviewList } from './review-list';
+import { Ambient } from '@/components/ambient';
+import { PlaylistHero } from './playlist-hero';
+import { TrackGrid } from './track-grid';
 
-const STEPS: { status: JobStatus; label: string }[] = [
-  { status: 'queued', label: '排隊中' },
-  { status: 'parsing', label: 'AI 解析' },
-  { status: 'matching', label: '比對歌曲' },
-  { status: 'done', label: '完成' },
-];
+// The order view is opened on demand; its drag code stays out of the page's first load
+const ReorderList = dynamic(() => import('./reorder-list').then((m) => m.ReorderList));
 
 type Candidates = Record<string, ReviewCandidate[]>;
 
@@ -44,11 +60,21 @@ type Action =
   | { kind: 'connection'; value: State['connection'] }
   | { kind: 'candidates'; value: Candidates }
   | { kind: 'reviewed'; track: JobTrack; candidates: ReviewCandidate[]; jobStatus: JobStatus }
-  | { kind: 'exportStarted'; cursor: string; target: ExportTarget };
+  | { kind: 'exportStarted'; cursor: string; target: ExportTarget }
+  | { kind: 'reordered'; ids: string[] }
+  | { kind: 'shared'; slug: string | null };
+
+/** Playlist order (where the user dragged it), then the order pasted */
+const byOrder = (a: JobTrack, b: JobTrack) => a.order - b.order || a.position - b.position;
 
 function upsertTrack(tracks: JobTrack[], track: JobTrack): JobTrack[] {
   const rest = tracks.filter((t) => t.id !== track.id);
-  return [...rest, track].sort((a, b) => a.position - b.position);
+  return [...rest, track].sort(byOrder);
+}
+
+function reorder(tracks: JobTrack[], ids: string[]): JobTrack[] {
+  const at = new Map(ids.map((id, i) => [id, i]));
+  return tracks.map((t) => ({ ...t, order: at.get(t.id) ?? t.order })).sort(byOrder);
 }
 
 function reducer(state: State, action: Action): State {
@@ -58,6 +84,10 @@ function reducer(state: State, action: Action): State {
       return { ...state, connection: action.value };
     case 'candidates':
       return { ...state, candidates: action.value };
+    case 'reordered':
+      return { ...state, job: { ...job, tracks: reorder(job.tracks, action.ids) } };
+    case 'shared':
+      return { ...state, job: { ...job, shareSlug: action.slug } };
     case 'reviewed':
       return {
         ...state,
@@ -145,6 +175,7 @@ function optimisticTrack(
   request: ReviewTrackRequest,
   candidates: ReviewCandidate[],
 ): JobTrack {
+  if (request.action === 'include') return { ...track, included: request.included };
   if (request.action === 'skip') return { ...track, status: 'skipped' };
   const picked =
     request.action === 'select'
@@ -192,9 +223,21 @@ export function JobProgress({
   const { job, candidates, connection, waiting, streamAfter, exportProgress } = state;
   const [tracks, applyOptimistic] = useOptimistic(job.tracks, upsertTrack);
   const [reviewError, setReviewError] = useState<{ trackId: string; message: string } | null>(null);
+  const [view, setView] = useState<'cards' | 'order'>('cards');
+  const [activeCover, setActiveCover] = useState<JobTrack | null>(null);
+  const [wave, setWave] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  // The lines sent from the home page, as placeholder cards until the parser answers
+  const [placeholders] = useState(() =>
+    initial.tracks.length === 0 && !isTerminalStatus(initial.status) ? readPendingLines() : [],
+  );
   const finished = isTerminalStatus(job.status);
   // reviewing sits after matching: the pipeline is finished, some tracks wait for the user
   const settled = job.status === 'done' || job.status === 'reviewing';
+  const onActiveCover = useCallback((t: JobTrack | null) => setActiveCover(t), []);
+
+  // Leaving the page stops a preview that is playing
+  useEffect(() => () => stopPreview(), []);
 
   useEffect(() => {
     if (streamAfter === null) return;
@@ -257,21 +300,65 @@ export function JobProgress({
 
   async function exportPlaylist(target: ExportTarget, title: string, privacy: PlaylistPrivacy) {
     const res = await startExport(job.id, { target, title, privacy });
-    if (res.ok) dispatch({ kind: 'exportStarted', cursor: res.data.eventsCursor, target });
+    if (res.ok) {
+      dispatch({ kind: 'exportStarted', cursor: res.data.eventsCursor, target });
+      setWave((n) => n + 1);
+    }
     return res.ok ? null : { message: res.error, code: res.code };
   }
 
-  const matched = tracks.filter((t) => t.status === 'matched').length;
+  function saveOrder(ids: string[]) {
+    const before = job.tracks.map((t) => t.id);
+    dispatch({ kind: 'reordered', ids });
+    void reorderTracks(job.id, ids).then((res) => {
+      if (res.ok) return;
+      dispatch({ kind: 'reordered', ids: before });
+      setNotice(`順序沒有儲存：${res.error}`);
+    });
+  }
+
+  async function share() {
+    const res = job.shareSlug
+      ? { ok: true as const, data: { slug: job.shareSlug } }
+      : await shareJob(job.id);
+    if (!res.ok) return setNotice(res.error);
+    dispatch({ kind: 'shared', slug: res.data.slug });
+    const url = `${window.location.origin}/s/${res.data.slug}`;
+    // Phones: the system share sheet; elsewhere the clipboard
+    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+      await navigator.share({ title: 'TrackPort 歌單', url }).catch(() => undefined);
+      return;
+    }
+    await navigator.clipboard?.writeText(url).catch(() => undefined);
+    setNotice(`已複製分享連結：${url}`);
+  }
+
+  async function stopSharing() {
+    const res = await unshareJob(job.id);
+    if (!res.ok) return setNotice(res.error);
+    dispatch({ kind: 'shared', slug: null });
+    setNotice('已關閉分享連結，原本的連結不能再開啟。');
+  }
+
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(id);
+  }, [notice]);
+
+  const picked = tracks.filter((t) => t.included);
+  const matched = picked.filter((t) => t.status === 'matched').length;
+  const found = tracks.filter((t) => t.status === 'matched').length;
   // The export adds each video once (see ExportProcessor), so say which tracks collapse
   const firstWithVideo = new Map<string, number>();
   const repeats: { position: number; sameAs: number }[] = [];
-  for (const t of tracks) {
-    if (t.status !== 'matched' || !t.youtube) continue;
+  for (const [i, t] of tracks.entries()) {
+    if (!t.included || t.status !== 'matched' || !t.youtube) continue;
     const first = firstWithVideo.get(t.youtube.videoId);
-    if (first === undefined) firstWithVideo.set(t.youtube.videoId, t.position);
-    else repeats.push({ position: t.position + 1, sameAs: first + 1 });
+    if (first === undefined) firstWithVideo.set(t.youtube.videoId, i);
+    else repeats.push({ position: i + 1, sameAs: first + 1 });
   }
-  const toReview = tracks.filter((t) => t.status === 'needs_review').length;
+  const toReview = picked.filter((t) => t.status === 'needs_review').length;
   const fromMapping = tracks.filter((t) => t.youtube?.source === 'mapping').length;
   const fromPlaylist = tracks.filter((t) => t.youtube?.source === 'playlist').length;
   const noSearch = [
@@ -279,114 +366,193 @@ export function JobProgress({
     fromPlaylist > 0 && `${fromPlaylist} 首直接用原清單的影片`,
   ].filter(Boolean);
   const pipelineDone = settled || job.status === 'exporting';
-  const currentStep = STEPS.findIndex((s) => s.status === job.status);
+  const exported = !!(job.exports.youtube?.playlistUrl || job.exports.spotify?.playlistUrl);
+  const artists = [...new Set(picked.map((t) => t.artist).filter((a): a is string => !!a))];
+  const title =
+    tracks.length === 0 && !finished
+      ? job.sourceType === 'youtube_playlist'
+        ? '讀取播放清單…'
+        : job.sourceType === 'screenshot'
+          ? '讀取截圖…'
+          : '解析歌單…'
+      : '你的歌單';
+  const ambient = activeCover ?? picked.find((t) => t.youtube && t.status !== 'failed') ?? null;
 
   return (
-    <div className="flex flex-col gap-5">
-      <ol className="flex flex-wrap gap-2 text-sm" aria-label="處理階段">
-        {STEPS.map((step, i) => {
-          const done = pipelineDone || (currentStep >= 0 && i < currentStep);
-          const active = step.status === job.status && !finished;
-          return (
-            <li
-              key={step.status}
-              aria-current={active ? 'step' : undefined}
-              className={`rounded-full border px-3 py-1 ${
-                active
-                  ? 'border-foreground font-medium'
-                  : done
-                    ? 'border-border bg-card'
-                    : 'border-border text-muted'
-              }`}
-            >
-              {done ? '✓ ' : ''}
-              {step.label}
-            </li>
-          );
-        })}
-      </ol>
+    <div className="relative isolate">
+      <Ambient track={ambient} />
+      <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 pt-8 pb-24">
+        <PlaylistHero
+          title={title}
+          status={job.status}
+          tracks={tracks}
+          exported={exported}
+          exporting={job.status === 'exporting'}
+          progress={exportProgress}
+          summary={
+            <p aria-live="polite">
+              {tracks.length > 0 ? (
+                <>
+                  <span className="font-bold text-foreground">TrackPort</span>
+                  {` · ${tracks.length} 首歌，已找到 ${found} 首`}
+                  {picked.length < tracks.length && ` · 勾選 ${picked.length} 首`}
+                  {artists.length > 0 &&
+                    ` · ${artists.slice(0, 2).join('、')}${artists.length > 2 ? ` 等 ${artists.length} 位歌手` : ''}`}
+                  {noSearch.length > 0 && `（${noSearch.join('、')}，未花搜尋配額）`}
+                </>
+              ) : finished ? (
+                '沒有曲目'
+              ) : (
+                'AI 正在一行一行認出歌名與歌手…'
+              )}
+              {connection === 'reconnecting' && !finished && (
+                <span className="text-subtle">（連線中…）</span>
+              )}
+            </p>
+          }
+          actions={
+            pipelineDone && (
+              <>
+                <PillButton onClick={() => void share()}>
+                  {job.shareSlug ? '複製分享連結' : '分享'}
+                </PillButton>
+                {job.shareSlug && (
+                  <button
+                    type="button"
+                    onClick={() => void stopSharing()}
+                    className="text-sm text-subtle transition hover:text-foreground"
+                  >
+                    停止分享
+                  </button>
+                )}
+                <a
+                  href={csvUrl(job.id)}
+                  className="rounded-full border border-subtle/60 px-4 py-1.5 text-sm font-bold transition hover:scale-[1.04] hover:border-foreground"
+                >
+                  下載 CSV
+                </a>
+                {settled && tracks.length > 1 && (
+                  <div
+                    role="group"
+                    aria-label="檢視方式"
+                    className="ml-auto flex rounded-full bg-black/30 p-1 text-sm font-bold"
+                  >
+                    {(
+                      [
+                        ['cards', '卡片'],
+                        ['order', '調整順序'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={view === value}
+                        onClick={() => setView(value)}
+                        className="relative rounded-full px-4 py-1.5"
+                      >
+                        {view === value && (
+                          <motion.span
+                            layoutId="view-pill"
+                            className="absolute inset-0 rounded-full bg-surface-3"
+                          />
+                        )}
+                        <span className="relative">{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )
+          }
+        />
 
-      {job.status === 'failed' && (
-        <p
-          role="alert"
-          className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-        >
-          轉換失敗：{job.error ?? '未知錯誤'}
-        </p>
-      )}
-
-      {waiting && !finished && (
-        <p role="status" className="rounded-md border border-border bg-card px-3 py-2 text-sm">
-          {waiting.reason === 'spotify_rate_limit'
-            ? 'Spotify 要求暫停一下（請求太頻繁），已完成的部分都保留著，將在'
-            : '今日 YouTube 配額已用完，已完成的部分都保留著，將在'}
-          {new Date(waiting.until).toLocaleString('zh-TW', {
-            timeZone: 'Asia/Taipei',
-            month: 'long',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
-          自動繼續。
-        </p>
-      )}
-
-      {job.status === 'reviewing' && (
-        <p role="status" className="rounded-md border border-border bg-card px-3 py-2 text-sm">
-          還有 {toReview} 首歌找不到夠有把握的影片，暫時放了最接近的結果，標成「待確認」。
-          挑一支正確的影片、貼上網址，或略過，全部處理完就能匯出。
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <p aria-live="polite">
-          {tracks.length > 0
-            ? `${tracks.length} 首歌，已找到 ${matched} 首` +
-              (noSearch.length > 0 ? `（${noSearch.join('、')}，未花搜尋配額）` : '')
-            : finished
-              ? '沒有曲目'
-              : job.sourceType === 'youtube_playlist'
-                ? '正在讀取 YouTube 播放清單…'
-                : job.sourceType === 'screenshot'
-                  ? '正在讀取截圖…'
-                  : '正在解析貼上的內容…'}
-          {connection === 'reconnecting' && !finished && (
-            <span className="text-muted">（連線中…）</span>
-          )}
-        </p>
-        {pipelineDone && (
-          <a
-            href={csvUrl(job.id)}
-            className="rounded-md border border-border px-4 py-2 font-medium hover:bg-card"
+        {notice && (
+          <motion.p
+            role="status"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-fit rounded-full bg-foreground px-4 py-2 text-sm font-bold text-black"
           >
-            下載 CSV
-          </a>
+            {notice}
+          </motion.p>
+        )}
+
+        {job.status === 'failed' && (
+          <p role="alert" className="rounded-lg bg-danger/15 px-4 py-3 text-sm text-danger">
+            轉換失敗：{job.error ?? '未知錯誤'}
+          </p>
+        )}
+
+        {waiting && !finished && (
+          <p role="status" className="rounded-lg bg-surface-2 px-4 py-3 text-sm">
+            {waiting.reason === 'spotify_rate_limit'
+              ? 'Spotify 要求暫停一下（請求太頻繁），已完成的部分都保留著，將在'
+              : '今日 YouTube 配額已用完，已完成的部分都保留著，將在'}
+            {new Date(waiting.until).toLocaleString('zh-TW', {
+              timeZone: 'Asia/Taipei',
+              month: 'long',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+            自動繼續。
+          </p>
+        )}
+
+        {job.status === 'reviewing' && toReview > 0 && (
+          <p role="status" className="rounded-lg bg-warning/15 px-4 py-3 text-sm text-warning">
+            還有 {toReview} 首找不到夠有把握的影片，暫時放了最接近的結果，標成「待確認」。
+            點開卡片挑一支正確的影片、貼上網址，或取消勾選，全部處理完就能匯出。
+          </p>
+        )}
+
+        {pipelineDone && (
+          <ExportPanel
+            job={job}
+            toReview={toReview}
+            matched={matched}
+            videos={firstWithVideo.size}
+            repeats={repeats}
+            connections={connections}
+            outcomes={outcomes}
+            progress={exportProgress}
+            onExport={exportPlaylist}
+          />
+        )}
+
+        {view === 'order' && settled ? (
+          <ReorderList tracks={tracks} onCommit={saveOrder} />
+        ) : (
+          (tracks.length > 0 || placeholders.length > 0 || !finished) && (
+            <TrackGrid
+              tracks={tracks}
+              placeholders={
+                placeholders.length > 0 ? placeholders : finished ? [] : Array(6).fill('')
+              }
+              candidates={candidates}
+              editable={settled}
+              error={reviewError}
+              wave={wave}
+              hints={pipelineDone}
+              onReview={review}
+              onActiveCover={onActiveCover}
+            />
+          )
         )}
       </div>
-
-      {pipelineDone && (
-        <ExportPanel
-          job={job}
-          toReview={toReview}
-          matched={matched}
-          videos={firstWithVideo.size}
-          repeats={repeats}
-          connections={connections}
-          outcomes={outcomes}
-          progress={exportProgress}
-          onExport={exportPlaylist}
-        />
-      )}
-
-      {tracks.length > 0 && (
-        <ReviewList
-          tracks={tracks}
-          candidates={candidates}
-          editable={settled}
-          error={reviewError}
-          onReview={review}
-        />
-      )}
     </div>
+  );
+}
+
+function PillButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.95 }}
+      onClick={onClick}
+      className="rounded-full border border-subtle/60 px-4 py-1.5 text-sm font-bold transition hover:scale-[1.04] hover:border-foreground"
+    >
+      {children}
+    </motion.button>
   );
 }

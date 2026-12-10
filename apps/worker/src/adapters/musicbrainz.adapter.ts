@@ -11,6 +11,8 @@ export interface Recording {
   isrc: string | null;
   /** MusicBrainz search score, 0..100 */
   score: number;
+  /** The album or single the song is known from, for its cover (pickReleaseGroup) */
+  releaseGroupMbid: string | null;
 }
 
 export interface MusicBrainzClient {
@@ -36,12 +38,48 @@ interface SearchResponse {
     title: string;
     length?: number | null;
     isrcs?: string[];
+    releases?: MbRelease[];
     'artist-credit'?: {
       name: string;
       artist?: { name?: string; 'sort-name'?: string; aliases?: { name?: string }[] };
     }[];
   }[];
 }
+
+interface MbRelease {
+  status?: string;
+  date?: string;
+  'release-group'?: { id?: string; 'primary-type'?: string; 'secondary-types'?: string[] };
+}
+
+const MAIN_TYPES = new Set(['Album', 'Single', 'EP']);
+
+/**
+ * The release group a listener knows the song from, for its cover: official before bootleg,
+ * an album, EP or single before compilations and live albums, then the earliest. The search
+ * already returns the releases, so the cover costs no extra request
+ */
+export function rankReleaseGroups(releases: MbRelease[] = []): string[] {
+  const rank = (r: MbRelease) => {
+    const group = r['release-group']!;
+    return [
+      r.status === 'Official' ? '0' : '1',
+      MAIN_TYPES.has(group['primary-type'] ?? '') && !group['secondary-types']?.length ? '0' : '1',
+      r.date || '9999',
+    ].join('|');
+  };
+  const ids = releases
+    .filter((r) => r['release-group']?.id)
+    .sort((a, b) => rank(a).localeCompare(rank(b)))
+    .map((r) => r['release-group']!.id!);
+  return [...new Set(ids)];
+}
+
+/** The best-ranked release group, art or not */
+export const pickReleaseGroup = (releases?: MbRelease[]) => rankReleaseGroups(releases)[0] ?? null;
+
+/** Release groups checked for a cover per new song (HEAD requests, no image downloaded) */
+const COVER_CHECKS = 3;
 
 /** Lucene phrase query; quotes and backslashes in titles must not break out of the phrase */
 const phrase = (s: string) => `"${s.replace(/[\\"]/g, '\\$&')}"`;
@@ -110,6 +148,44 @@ export class MusicBrainzApi implements MusicBrainzClient {
       durationMs: agreed ? (best.length ?? null) : null,
       isrc: best.isrcs?.[0] ?? null,
       score: best.score,
+      releaseGroupMbid: await this.withCover(rankReleaseGroups(best.releases)),
     };
+  }
+
+  /** The cover's release group of a known recording (backfilling songs stored before covers) */
+  async releaseGroupOf(mbid: string): Promise<string | null> {
+    const url = new URL(`https://musicbrainz.org/ws/2/recording/${encodeURIComponent(mbid)}`);
+    url.search = new URLSearchParams({ inc: 'releases+release-groups', fmt: 'json' }).toString();
+    await this.limiter.acquire('musicbrainz', INTERVAL_MS);
+    const res = await this.fetchFn(url, {
+      headers: { 'user-agent': this.userAgent, accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`MusicBrainz lookup failed: ${res.status}`);
+    const body = (await res.json()) as { releases?: MbRelease[] };
+    return this.withCover(rankReleaseGroups(body.releases));
+  }
+
+  /**
+   * The best-ranked release group that has a front cover in the Cover Art Archive, so cards
+   * never try a missing image (a 404 and a flash before the thumbnail). Checked once per new
+   * song, then stored with it. When the archive cannot answer, the first one is kept and the
+   * page falls back to the video thumbnail if needed
+   */
+  private async withCover(groups: string[]): Promise<string | null> {
+    for (const id of groups.slice(0, COVER_CHECKS)) {
+      try {
+        const res = await this.fetchFn(
+          `https://coverartarchive.org/release-group/${id}/front-250`,
+          { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(5_000) },
+        );
+        if (res.status === 404) continue;
+        return id; // 307 to the image, or the archive is down: keep it
+      } catch {
+        return id;
+      }
+    }
+    return null;
   }
 }

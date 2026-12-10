@@ -31,7 +31,7 @@ import { DB, REDIS } from './config.js';
 import { METRICS, type Metrics } from './metrics.js';
 import { failures, JobFailure, QuotaExhausted } from './errors.js';
 import { JobEventsService } from './job-events.service.js';
-import { toJobTrack } from './job-view.js';
+import { releaseGroupOf, toJobTrack } from './job-view.js';
 import {
   IMAGE_PARSE_MODEL,
   IMAGE_PROMPT_VERSION,
@@ -304,7 +304,13 @@ export class ConversionProcessor {
     const review = await this.db
       .select({ id: jobTracks.id })
       .from(jobTracks)
-      .where(and(eq(jobTracks.jobId, job.id), eq(jobTracks.status, 'needs_review')))
+      .where(
+        and(
+          eq(jobTracks.jobId, job.id),
+          eq(jobTracks.status, 'needs_review'),
+          eq(jobTracks.included, true),
+        ),
+      )
       .limit(1);
     return review.length > 0;
   }
@@ -363,7 +369,9 @@ export class ConversionProcessor {
     });
     await this.events.publish(job.id, {
       type: 'track',
-      track: toJobTrack(saved.track, saved.selected),
+      track: toJobTrack(saved.track, saved.selected, {
+        releaseGroupMbid: await releaseGroupOf(this.db, result.canonicalTrackId),
+      }),
     });
   }
 

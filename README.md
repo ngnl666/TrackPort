@@ -91,27 +91,39 @@ docker compose -f infra/compose.yml --profile observability down
 
 設計見 [ADR-0010](docs/adr/0010-observability.md)。
 
+介面（第 8 週）：Spotify 風格的深色介面，每首歌一張卡片（背景是專輯封面），勾選要不要加入清單、拖曳調整順序、30 秒試聽、公開分享頁。設計與取捨見 [ADR-0011](docs/adr/0011-cards-covers-and-motion.md)。
+
+- 封面來自 Cover Art Archive（不需要金鑰）。第 8 週以前存的歌沒有封面資訊，補一次（每秒 1 次 MusicBrainz，需要 `MUSICBRAINZ_CONTACT`）：
+  ```bash
+  pnpm --filter @trackport/worker build && pnpm --filter @trackport/worker covers:backfill
+  ```
+- 試聽由瀏覽器直接查 iTunes Search API，不需要任何設定。
+- 系統開啟「減少動態效果」時，卡片與面板不再位移或翻轉，只保留淡入。
+
 ## API
 
-| 方法與路徑                                      | 說明                                                                                                  |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `GET /health`                                   | Postgres、Redis 狀態；任一個掛掉回 503                                                                |
-| `GET /auth/google`、`GET /auth/google/callback` | Google 登入（只要 openid、email、profile）                                                            |
-| `POST /auth/logout`                             | 清除 session cookie                                                                                   |
-| `GET /me`                                       | 目前登入者                                                                                            |
-| `GET /me/usage`                                 | 本月已用、上限與重置日（台北時間換月）                                                                |
-| `POST /jobs`                                    | 建立轉換任務（貼上文字、YouTube 歌單網址或最多 3 張截圖，最多 50 首），需要 `Idempotency-Key`；回 202 |
-| `GET /jobs/:id`                                 | 任務狀態與曲目                                                                                        |
-| `GET /jobs/:id/events`                          | SSE 即時進度；`?after=` 從快照的游標開始，斷線用 `Last-Event-ID` 接續                                 |
-| `GET /jobs/:id/tracks`                          | 每首歌與它的候選影片（人工確認頁）                                                                    |
-| `PATCH /jobs/:id/tracks/:trackId`               | 人工確認任何一首：選候選、貼 YouTube 網址或略過；結果寫回對應表                                       |
-| `POST /jobs/:id/export`                         | 匯出到 YouTube 或 Spotify（`target`；同一個任務再匯出只補上缺少的歌）；回 202 與事件游標              |
-| `GET /jobs/:id/export/csv`                      | 匯出 CSV（含 YouTube 與 song.link 連結）                                                              |
-| `GET /auth/google/youtube`                      | Incremental authorization：只在匯出前要 YouTube 權限                                                  |
-| `POST /auth/google/youtube/disconnect`          | 撤銷 YouTube 授權並刪除 token                                                                         |
-| `GET /auth/spotify`                             | 連結 Spotify（PKCE，只開放白名單）；callback 與 `GET /auth/spotify/finish` 完成綁定                   |
-| `POST /auth/spotify/disconnect`                 | 刪除 Spotify token                                                                                    |
-| `GET /events/ping`                              | SSE 連線測試：每 2 秒一則、共 30 則                                                                   |
+| 方法與路徑                                       | 說明                                                                                                  |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `GET /health`                                    | Postgres、Redis 狀態；任一個掛掉回 503                                                                |
+| `GET /auth/google`、`GET /auth/google/callback`  | Google 登入（只要 openid、email、profile）                                                            |
+| `POST /auth/logout`                              | 清除 session cookie                                                                                   |
+| `GET /me`                                        | 目前登入者                                                                                            |
+| `GET /me/usage`                                  | 本月已用、上限與重置日（台北時間換月）                                                                |
+| `POST /jobs`                                     | 建立轉換任務（貼上文字、YouTube 歌單網址或最多 3 張截圖，最多 50 首），需要 `Idempotency-Key`；回 202 |
+| `GET /jobs/:id`                                  | 任務狀態與曲目                                                                                        |
+| `GET /jobs/:id/events`                           | SSE 即時進度；`?after=` 從快照的游標開始，斷線用 `Last-Event-ID` 接續                                 |
+| `GET /jobs/:id/tracks`                           | 每首歌與它的候選影片（人工確認頁）                                                                    |
+| `PATCH /jobs/:id/tracks/:trackId`                | 人工確認任何一首：選候選、貼 YouTube 網址、略過，或勾選／取消勾選（`include`）；結果寫回對應表        |
+| `PUT /jobs/:id/order`                            | 拖曳後的播放清單順序（任務的每首歌各一次）；匯出照這個順序加歌                                        |
+| `POST /jobs/:id/share`、`DELETE /jobs/:id/share` | 開啟或關閉公開分享頁 `/s/{slug}`（只有擁有者）                                                        |
+| `GET /share/:slug`                               | 公開、不需要登入：勾選且找到的歌，依播放清單順序；沒有擁有者的資料                                    |
+| `POST /jobs/:id/export`                          | 匯出到 YouTube 或 Spotify（`target`；同一個任務再匯出只補上缺少的歌）；回 202 與事件游標              |
+| `GET /jobs/:id/export/csv`                       | 匯出 CSV（含 YouTube 與 song.link 連結）                                                              |
+| `GET /auth/google/youtube`                       | Incremental authorization：只在匯出前要 YouTube 權限                                                  |
+| `POST /auth/google/youtube/disconnect`           | 撤銷 YouTube 授權並刪除 token                                                                         |
+| `GET /auth/spotify`                              | 連結 Spotify（PKCE，只開放白名單）；callback 與 `GET /auth/spotify/finish` 完成綁定                   |
+| `POST /auth/spotify/disconnect`                  | 刪除 Spotify token                                                                                    |
+| `GET /events/ping`                               | SSE 連線測試：每 2 秒一則、共 30 則                                                                   |
 
 `POST /jobs` 的錯誤：本月次數用完回 429（附重置日），全站每日 Claude 預算用完回 503；系統原因失敗的任務會自動退還次數。
 
@@ -151,6 +163,17 @@ docker compose -f infra/compose.yml --profile observability down
 | 兩張截圖的解析               | 7 首全對，$0.015、6.5 秒               | Sonnet 5.5，重疊的歌只算一次                                                                    |
 
 ![Semantic cache 門檻曲線](docs/scache-curve.svg)
+
+第 8 週的介面，本機實測（50 首、37 首有專輯封面的歌單；`next start` 的正式建置）：
+
+| 項目                                   | 數字                                                                        | 怎麼量                                                           |
+| -------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Lighthouse 無障礙、最佳做法            | 首頁、任務頁、分享頁全部 100                                                | Lighthouse 13.6，手機模擬                                        |
+| Lighthouse 效能（手機模擬）            | 首頁 95–100、分享頁 89–99、50 首任務頁 87–90                                | 同上，各跑 3 次；桌機模擬任務頁 99、分享頁 100                   |
+| 50 張卡片的流暢度（4 倍 CPU 降速手機） | 捲動 p95 16.8 ms（60 fps），勾選 p95 16.8 ms，打開卡片 p95 33 ms（5% 掉幀） | Playwright + Pixel 7 模擬 + CDP CPU throttling，記錄每一幀的間隔 |
+| 減少動態效果                           | 打開卡片時面板位移的幀數：一般 37/45，減少動態 1/48（直接出現）             | 同上，`reducedMotion: 'reduce'`                                  |
+
+任務頁的效能分數卡在 90 上下：內容在 API 回應後才串流進頁面，Lighthouse 把 256 KB 的 JS 算進 LCP 的關鍵路徑。過程與修正（模糊背景、封面轉址、版面動畫）見 [`docs/challenges.md`](docs/challenges.md) 第 19 項。
 
 Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢查（候選影片、版本、歌名），原因與數據見 [ADR-0008](docs/adr/0008-semantic-cache-and-screenshots.md)。Spotify 匯出的設計（匯出時才對歌、授權狀態放 Redis、匯出狀態依平台分表）見 [ADR-0009](docs/adr/0009-spotify-export.md)。
 

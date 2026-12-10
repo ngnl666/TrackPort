@@ -1,4 +1,4 @@
-import { JobResponse, JobTracksResponse, MeResponse, UsageResponse } from '@trackport/contracts';
+import { JobResponse, MeResponse, SharedPlaylist, UsageResponse } from '@trackport/contracts';
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -43,20 +43,6 @@ export async function fetchJob(
   return JobResponse.parse(await res.json());
 }
 
-/** BFF read of GET /jobs/:id/tracks: every track with its candidates, for the review screen */
-export async function fetchReviewTracks(
-  cookieHeader: string,
-  jobId: string,
-): Promise<JobTracksResponse['tracks'] | null> {
-  if (!cookieHeader) return null;
-  const res = await fetch(`${API_URL}/jobs/${encodeURIComponent(jobId)}/tracks`, {
-    headers: { cookie: cookieHeader },
-    cache: 'no-store',
-  });
-  if (!res.ok) return null;
-  return JobTracksResponse.parse(await res.json()).tracks;
-}
-
 /**
  * Incremental authorization: a full-page navigation to the API, then Google, then back to
  * this job page with ?youtube=connected (or why it did not work)
@@ -70,3 +56,11 @@ export const spotifyConnectUrl = (jobId: string) =>
 
 /** The browser downloads the CSV straight from the API; the session cookie goes along */
 export const csvUrl = (jobId: string) => `${API_URL}/jobs/${jobId}/export/csv`;
+
+/** A shared playlist's public page data (no cookie); null when the link is unknown or off */
+export async function fetchSharedPlaylist(slug: string): Promise<SharedPlaylist | null> {
+  const res = await fetch(`${API_URL}/share/${encodeURIComponent(slug)}`, { cache: 'no-store' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`API error: /share ${res.status}`);
+  return SharedPlaylist.parse(await res.json());
+}

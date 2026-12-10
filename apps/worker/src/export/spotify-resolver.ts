@@ -10,6 +10,7 @@ import {
   trackCandidates,
   type Database,
 } from '@trackport/db';
+import { playlistOrder } from '../job-view.js';
 import type { SpotifyCatalog, SpotifyTrack } from '../adapters/spotify.adapter.js';
 import type { ArbiterCandidate, ArbiterTrack } from '../llm/arbiter.js';
 import { scoreCandidate, THRESHOLDS, type TrackQuery } from '../matching/score.js';
@@ -93,8 +94,14 @@ export class SpotifyResolver {
         ),
       )
       .leftJoin(picked, eq(picked.id, jobTracks.selectedCandidateId))
-      .where(and(eq(jobTracks.jobId, jobId), eq(jobTracks.status, 'matched')))
-      .orderBy(asc(jobTracks.position));
+      .where(
+        and(
+          eq(jobTracks.jobId, jobId),
+          eq(jobTracks.status, 'matched'),
+          eq(jobTracks.included, true),
+        ),
+      )
+      .orderBy(asc(playlistOrder), asc(jobTracks.position));
 
     const ids: string[] = [];
     const positionsOf = new Map<string, number[]>();
