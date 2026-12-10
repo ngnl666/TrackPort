@@ -1966,7 +1966,7 @@
             </article>`,
           )
           .join('')}</div>
-        <div class="card tail">三層都沒省下的部分才真的花錢：呼叫 YouTube 搜尋與 Claude。確定的結果寫回曲目對應表，下次同一首歌在第 1 層就結束。</div>`;
+        <div class="card tail">對應表沒命中才花 YouTube 搜尋；semantic cache 沒命中才真的呼叫 Claude，prompt caching 再讓重複的前綴只收 0.1 倍。確定的結果寫回曲目對應表，下次同一首歌在第 1 層就結束。</div>`;
       $('#cachepanel').innerHTML = `
         <h2>Semantic cache 的細節</h2><p class="kicker">語意快取最怕「看起來像、其實不是」，這些規則用來防誤命中。</p>
         <ul class="list terms">${K.rules.map((r) => `<li><b>${esc(r.title)}</b>：${rich(r.how)}</li>`).join('')}</ul>

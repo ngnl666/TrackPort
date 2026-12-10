@@ -52,12 +52,14 @@ window.ARCH = {
         'apps/web/src/lib/api.ts',
         'apps/web/src/app/page.tsx',
         'apps/web/next.config.ts',
+        'apps/web/src/lib/shrink-image.ts',
         'packages/contracts/src/user.ts',
       ],
       notes: [
         '頁面在 server 端渲染（RSC）。需要登入資料時，由 Next.js server 呼叫 `api.` 並轉送使用者的 cookie，這一層就是 BFF。',
         '回應一律用 `@trackport/contracts` 的 Zod schema 驗證，前後端型別來自同一份定義，任一邊改了 contract 另一邊會在 typecheck 失敗。',
         '不做長連線：Vercel 的 function 有執行時間上限，SSE 交給瀏覽器直連 `api.`。',
+        '截圖在瀏覽器先縮成長邊 2576 px 的 JPEG（每張 ≤ 1.3 MB），最多 3 張，加起來在 Vercel function 4.5 MB 的請求上限內，所以仍然走 BFF；server action 的 body 上限設為 4 MB。',
       ],
     },
     {
@@ -115,6 +117,7 @@ window.ARCH = {
         '`APP_ROLE` 決定這個進程載入哪些模組：`api`、`worker` 或 `all`。MVP 用 `all`，和 Worker 在同一個容器。',
         '人工確認：`PATCH /jobs/:id/tracks/:trackId` 可以改任何一首（選候選、貼網址或略過），不只待確認的歌；結果寫回對應表。',
         '匯出：`POST /jobs/:id/export` 用條件式更新把 `done` 改成 `exporting`，兩個同時送出的請求只有一個會成功，然後把工作丟進 export 佇列。',
+        '截圖：檢查解碼後的大小與檔案簽名（PNG／JPEG／WebP），不符就 400，且在扣次數之前；算好 SHA-256 一起存進任務。只有 `/jobs` 的 JSON 上限放寬到 8 MB，其他路由維持 100 KB。',
         '開機時自動跑 Drizzle migration（`MIGRATE_ON_BOOT`）。',
       ],
     },
@@ -142,7 +145,7 @@ window.ARCH = {
         '因為我們這邊的原因失敗（預算用完、外部服務故障）時退還額度，`quota_refunded` 確保只退一次。',
         '兩個佇列：`conversion`（解析與比對）和 `export`（寫入播放清單），共用同一套重試與「配額用完就排到隔天」的處理。',
         '外部服務各寫一個 adapter，核心流程不動；新增平台只要再寫一個 adapter。',
-        '和 API 共用 900 MB 的容器記憶體（含 embedding 模型）。',
+        '和 API 共用 900 MB 的容器記憶體（含 embedding 模型）。本機 Docker 實測峰值 503 MiB（開機載入模型時），閒置 389 MiB；模型約 250 MB 在 V8 heap 之外，所以 `--max-old-space-size` 設 512。',
       ],
     },
     {
@@ -310,12 +313,14 @@ window.ARCH = {
       y: 230,
       files: [
         'apps/worker/src/llm/track-parser.ts',
+        'apps/worker/src/llm/screenshot-parser.ts',
         'apps/worker/src/llm/arbiter.ts',
         'apps/worker/src/llm/pricing.ts',
       ],
       notes: [
-        '兩種用途：把文字或截圖解析成結構化曲目，以及在比對信心不足時仲裁候選。文字解析與仲裁用 Haiku（便宜、快），截圖辨識用 Sonnet。',
-        '用 tool use 強制輸出固定 JSON 結構，再用 Zod 驗證；不合格就重試。',
+        '兩種用途：把文字或截圖解析成結構化曲目，以及在比對信心不足時仲裁候選。文字解析與仲裁用 Haiku 5.5（便宜、快），截圖辨識用 Sonnet 5.5。',
+        'Haiku 用 tool use 強制輸出固定 JSON 結構；Sonnet 5.5 不接受強制指定 tool，改用 structured outputs 輸出同樣的 JSON。兩者都再用 Zod 驗證，不合格就重試。',
+        '截圖請求開啟伺服器端 fallback（`fallbacks: "default"`）：安全分類器拒絕時，API 在同一次呼叫改用備援模型，費用依實際回答的模型（`response.model`）計算。',
         '費用有三層上限：每人每月 10 次、全站每日預算、Anthropic Console 的每月花費上限。',
       ],
     },
@@ -620,11 +625,11 @@ window.ARCH = {
         },
         {
           edge: 'web-caddy',
-          note: 'Next.js server 轉送 cookie 呼叫 `POST /jobs`（BFF）。截圖上傳（第 4 週）改由瀏覽器直連 `api.`，避開 Vercel function 4.5 MB 的請求上限。',
+          note: 'Next.js server 轉送 cookie 呼叫 `POST /jobs`（BFF）。輸入可以是文字、單獨一個 YouTube 歌單網址，或最多 3 張截圖：截圖已在瀏覽器縮小，3 張加起來不超過 Vercel function 4.5 MB 的請求上限。',
         },
         {
           edge: 'caddy-api',
-          note: '額度守衛：一般帳號每月 10 次，用完回 429；全站每日預算用完回 503。相同 `Idempotency-Key` 重送時回傳原本的 jobId，不會重複扣次數。',
+          note: '先驗證輸入（截圖檢查檔案簽名、歌單網址檢查是否讀得到），不合格回 400 且不扣次數。額度守衛：一般帳號每月 10 次，用完回 429；全站每日預算用完回 503。相同 `Idempotency-Key` 重送時回傳原本的 jobId，不會重複扣次數。',
         },
         {
           edge: 'api-pgUsers',
@@ -812,7 +817,7 @@ window.ARCH = {
         },
         {
           edge: 'deploy-ghcr',
-          note: 'build `linux/amd64` image，標籤是 commit hash 前 12 碼和 `latest`，推到 GHCR。',
+          note: 'build `linux/amd64` image（`node:24-slim`：embedding 模型的 onnxruntime 需要 glibc），建置時就下載模型到 `/app/models`，正式環境不會在執行時下載。標籤是 commit hash 前 12 碼和 `latest`，推到 GHCR。',
         },
         {
           edge: 'deploy-compose',
@@ -1002,7 +1007,7 @@ window.ARCH = {
           {
             name: 'source_payload',
             type: 'jsonb',
-            note: '原始輸入：文字、截圖的儲存位置與 hash，或歌單網址。',
+            note: '原始輸入：文字；歌單網址與讀到的影片；或截圖（解析前存 base64，曲目存好後只留 SHA-256）。',
           },
           { name: 'target_platform', type: 'platform' },
           { name: 'status', type: 'job_status' },
@@ -1465,8 +1470,17 @@ window.ARCH = {
         value: 'US$0.00033',
         detail: '1,151 輸入 + 383 輸出 token，4.1 秒',
       },
-      { label: '50 首歌（估計）', value: '約 US$0.002', detail: '輸出 token 隨歌數成長' },
-      { label: '每日預算 US$1', value: '約 3,000 張', detail: '7 首歌的歌單' },
+      {
+        label: '50 首歌（實測）',
+        value: 'US$0.0047',
+        detail: '解析 US$0.0027 ＋ 20 首走到 Claude 仲裁 US$0.0020',
+      },
+      {
+        label: '2 張截圖（實測）',
+        value: 'US$0.015',
+        detail: 'Sonnet 5.5，7 首，6.5 秒；同樣的截圖再傳一次 0 元',
+      },
+      { label: '每日預算 US$1', value: '約 210 張', detail: '50 首的文字歌單' },
     ],
     notes: [
       '解析用 Claude Haiku 5.5：每百萬 token 輸入 0.10 美元、輸出 0.50 美元（prompt 超過 100K token 時改為 0.50／2.50）。',
@@ -1490,10 +1504,13 @@ window.ARCH = {
       },
       {
         name: 'Semantic cache',
-        match: '向量相似度：本機 multilingual-e5-small（384 維），cosine 距離 ≤ 0.08 起始',
-        store: 'Redis 8 HNSW 向量索引 `idx:scache`（7 天）',
-        saves: '語意相同、寫法不同的 Claude 請求（周杰倫／Jay Chou）',
-        notFor: '截圖不用語意比對，改用圖片內容雜湊做精確快取',
+        match:
+          '向量相似度（本機 multilingual-e5-small，384 維，cosine ≤ 0.08）找候選，再用 TAG 與規則精確確認：候選影片、版本、歌名都要對得上',
+        store: 'Redis 8 HNSW 向量索引 `idx:scache`（7 天），每筆是 Claude 一次有信心的仲裁',
+        saves:
+          '寫法不同的同一首歌再次走到仲裁時的 Claude 呼叫（周杰伦 → 周杰倫）。實測第二位使用者換寫法：仲裁 token 少 22%，0 次誤命中',
+        notFor:
+          '只用在比對仲裁：文字解析一張歌單只呼叫一次，省不了什麼；截圖改用圖片 SHA-256 精確快取（`icache:*`，30 天），兩張不同的圖絕不共用答案',
         files: [
           'apps/worker/src/matching/semantic-cache.service.ts',
           'apps/worker/src/matching/embedding.service.ts',
@@ -1512,11 +1529,11 @@ window.ARCH = {
     rules: [
       {
         title: 'metadata 精確過濾',
-        how: '`purpose`、`prompt_version`、`candidate_id` 用 TAG 欄位完全比對，向量只比歌名。快取絕不會把「影片 A 是對的」套用到影片 B。',
+        how: '`purpose`、`prompt_version`、`version`（live／remix…）、`candidate_id` 用 TAG 欄位完全比對，向量只比「歌手 歌名」。快取絕不會把「影片 A 是對的」套用到影片 B。',
       },
       {
         title: '門檻由評測決定',
-        how: '用標註好的評測集畫出「門檻 vs. 命中率／誤命中率」曲線再決定；每種用途各自設定。太低會回錯答案，太高命中率低。',
+        how: '用評測集的 124 種寫法和 100 個難分辨的負例畫曲線（`docs/scache-curve.svg`）。只看向量時，0.08 有 24% 的命中是錯的（七里香和稻香距離只有 0.048）；加上命中後的規則確認（快取影片的標題要包含這次的歌名、快取的歌名也要出現在這次的歌名或別名裡），0.11 以內誤命中都是 0，所以採用 0.08。',
       },
       {
         title: '失效',
@@ -1524,7 +1541,7 @@ window.ARCH = {
       },
       {
         title: '防雪崩',
-        how: '未命中時用 `SET NX` 對正規化 key 加鎖，同一時間的相同請求只有一個真的呼叫 Claude。',
+        how: '未命中時用 `SET NX` 對「歌名、版本、候選影片」加鎖，同一時間的相同請求只有一個真的呼叫 Claude，另一個最多等 5 秒拿它的答案。',
       },
       {
         title: '搜尋結果也快取',
@@ -1536,7 +1553,7 @@ window.ARCH = {
       },
       {
         title: '監控誤命中',
-        how: '記錄命中率與命中距離分佈；另抽 5% 命中結果離線請 Claude 重新判斷，估算誤命中率。',
+        how: '命中寫一筆 `llm_calls`（`cache_layer = semantic`、0 元），命中率直接從資料庫算；另抽 5% 命中存進 `scache:audit`，`scache:audit` 指令離線請 Claude 重判，估算誤命中率。快取或模型出錯只會退回直接問 Claude。',
       },
     ],
   },
