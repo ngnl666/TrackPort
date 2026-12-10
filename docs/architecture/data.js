@@ -109,6 +109,7 @@ window.ARCH = {
         'apps/api/src/jobs/job-access.guard.ts',
         'apps/api/src/jobs/jobs.service.ts',
         'apps/api/src/auth/google-oauth.service.ts',
+        'apps/api/src/auth/spotify-oauth.service.ts',
         'apps/worker/src/review/track-review.service.ts',
       ],
       notes: [
@@ -116,7 +117,8 @@ window.ARCH = {
         '額度守衛：一般帳號每月 10 次轉換（台北時間換月），管理者不受限，用完回 429；全站每日 Claude 預算用完時，非管理者的新任務回 503。',
         '`APP_ROLE` 決定這個進程載入哪些模組：`api`、`worker` 或 `all`。MVP 用 `all`，和 Worker 在同一個容器。',
         '人工確認：`PATCH /jobs/:id/tracks/:trackId` 可以改任何一首（選候選、貼網址或略過），不只待確認的歌；結果寫回對應表。',
-        '匯出：`POST /jobs/:id/export` 用條件式更新把 `done` 改成 `exporting`，兩個同時送出的請求只有一個會成功，然後把工作丟進 export 佇列。',
+        '匯出：`POST /jobs/:id/export`（`target` 是 `youtube` 或 `spotify`）用條件式更新把 `done` 改成 `exporting`，兩個同時送出的請求只有一個會成功，然後把工作丟進 export 佇列。',
+        '連結 Spotify：PKCE、不需要 client secret。Spotify 不接受 `localhost` 的 redirect URI，本機的 callback 在 `127.0.0.1`，瀏覽器在那裡沒有 TrackPort 的 cookie；所以流程狀態放在 Redis，callback 換完 token 後轉回 API 自己的網域，只有開始這個流程的 session 能領走 token。',
         '截圖：檢查解碼後的大小與檔案簽名（PNG／JPEG／WebP），不符就 400，且在扣次數之前；算好 SHA-256 一起存進任務。只有 `/jobs` 的 JSON 上限放寬到 8 MB，其他路由維持 100 KB。',
         '開機時自動跑 Drizzle migration（`MIGRATE_ON_BOOT`）。',
       ],
@@ -173,7 +175,8 @@ window.ARCH = {
       y: 340,
       files: ['packages/db/src/schema.ts', 'docs/adr/0001-drizzle-orm.md'],
       notes: [
-        '`users`、`usage_counters`、`oauth_accounts`、`conversion_jobs`、`job_tracks`、`track_candidates`、`llm_calls`。',
+        '`users`、`usage_counters`、`oauth_accounts`、`conversion_jobs`、`playlist_exports`、`job_tracks`、`track_candidates`、`llm_calls`。',
+        '每日凌晨 3 點（台北）由 `backup` 容器 `pg_dump` 到主機的 `/opt/trackport/backups`，保留 7 天；`backup.sh check` 會把最新的備份還原到暫存資料庫、比對各表筆數後刪掉。備份還在同一台主機上，AWS 恢復後要再複製到 S3。',
         '屬於單次轉換的「任務資料」。任務狀態以 DB 為準，Redis 只是傳遞工作與事件，Redis 重啟不會遺失進度。',
         'YouTube、Spotify 的 refresh token 加密後存在 `oauth_accounts`。`llm_calls` 記錄每次 Claude 呼叫的 token 用量，用來算每張歌單的成本。',
         '`shared_buffers` 128 MB、`max_connections` 30，容器記憶體上限 256 MB。',
@@ -254,9 +257,15 @@ window.ARCH = {
       sub: 'deploy-remote.sh',
       x: 705,
       y: 650,
-      files: ['infra/compose.yml', 'infra/compose.prod.yml', 'scripts/deploy-remote.sh'],
+      files: [
+        'infra/compose.yml',
+        'infra/compose.prod.yml',
+        'infra/backup.sh',
+        'scripts/deploy-remote.sh',
+      ],
       notes: [
-        '四個容器的記憶體上限：Postgres 256 MB、Redis 128 MB、backend 900 MB、Caddy 64 MB；另有 2 GB swap 當緩衝。',
+        '五個容器的記憶體上限：Postgres 256 MB、Redis 128 MB、backend 900 MB、Caddy 64 MB、backup 64 MB；另有 2 GB swap 當緩衝。',
+        '`backup` 容器用和資料庫同版本的 `postgres:17-alpine`，crond 每天跑一次 `pg_dump`，先檢查備份讀得出來（`pg_restore --list`）才保留。',
         '`deploy-remote.sh` 從 SSM 重新產生 `.env`、拉新 image、`compose up --wait`，health check 通過才算部署成功。',
       ],
     },
@@ -359,17 +368,22 @@ window.ARCH = {
       id: 'spotify',
       zone: 'ext',
       label: 'Spotify Web API',
-      sub: 'Dev Mode · 白名單',
+      sub: 'Personal 方案 · 白名單',
       x: 1430,
       y: 590,
       files: [
         'apps/worker/src/adapters/spotify.adapter.ts',
+        'apps/worker/src/export/spotify-resolver.ts',
+        'apps/worker/src/oauth/spotify-tokens.ts',
+        'apps/api/src/auth/spotify-oauth.service.ts',
         'docs/adr/0002-spotify-development-mode.md',
+        'docs/adr/0009-spotify-export.md',
       ],
       notes: [
-        'Development Mode 需要 Premium，每個 Client ID 最多授權 5 位使用者，所以 Spotify 匯出只開放給白名單帳號。',
-        '和 YouTube 實作同一個 adapter 介面，證明新增平台不用改核心。',
-        '收到 429 時所有 Spotify 任務一起暫停，而不是各自重試。',
+        '2026 年的規則：個人（Personal，原 Development Mode）方案的 app 擁有者要有 Premium，最多再開放給 5 個帳號，所以 Spotify 匯出只開放給白名單（管理者 + `SPOTIFY_ALLOWED_SUBS`）。',
+        '2026 年 2 月的新路徑：`POST /me/playlists`、`/playlists/{id}/items`；搜尋每次最多 10 筆。',
+        '和 YouTube 實作同一個 `PlaylistClient` 介面，匯出流程（先存清單 ID、用標記找回、先列再加）完全共用，證明新增平台不用改核心。',
+        '收到 429 時把 `Retry-After` 寫進 Redis 的 `ratelimit:spotify`，所有 Spotify 任務一起暫停到那時；`QUOTA_EXCEEDED` 和 403 直接停止，不重試。',
       ],
     },
     {
@@ -406,9 +420,14 @@ window.ARCH = {
       sub: 'lint → test → e2e',
       x: 420,
       y: 540,
-      files: ['.github/workflows/ci.yml'],
+      files: [
+        '.github/workflows/ci.yml',
+        'apps/web/e2e/review-export.spec.ts',
+        'apps/api/test/browser-server.mjs',
+      ],
       notes: [
-        'lint、prettier、build、typecheck、單元測試，再用真的 Postgres、Redis service 跑 API 整合測試。',
+        'lint、prettier、build、typecheck、單元測試，再用真的 Postgres、Redis service 跑 API 整合測試和 Playwright 瀏覽器測試（貼上 → 確認 → 建立清單、45 首歌的長清單用鍵盤走完）。',
+        '瀏覽器測試的 API 是真的 AppModule，只把 Claude、YouTube 和配額換成假的（`apps/api/test/browser-server.mjs`），不花任何配額，結果每次都一樣。',
         '綠燈才會觸發後端部署。',
       ],
     },
@@ -456,6 +475,17 @@ window.ARCH = {
     { id: 'web-caddy', from: 'web', to: 'caddy', label: 'BFF 帶 cookie' },
     { id: 'caddy-api', from: 'caddy', to: 'api', label: ':4000' },
     { id: 'api-google', from: 'api', to: 'google', label: '換 token' },
+    {
+      id: 'api-spotify',
+      from: 'api',
+      to: 'spotify',
+      label: 'PKCE',
+      // Down a lane right of the worker's lines to the external APIs, then into Spotify
+      via: [
+        [1305, 150],
+        [1305, 590],
+      ],
+    },
     { id: 'api-pgUsers', from: 'api', to: 'pgUsers', label: 'SQL' },
     {
       id: 'api-pgMap',
@@ -769,11 +799,15 @@ window.ARCH = {
       steps: [
         {
           edge: 'browser-caddy',
-          note: '還沒授權 YouTube 時，頁面導向 `GET /auth/google/youtube`（整頁跳轉，不是 fetch）。CSV 由 API 直接產生。',
+          note: '還沒授權 YouTube 時，頁面導向 `GET /auth/google/youtube`（整頁跳轉，不是 fetch）；Spotify 則是 `GET /auth/spotify`。CSV 由 API 直接產生。',
         },
         {
           edge: 'api-google',
           note: 'Incremental authorization：只多要 YouTube scope，加上 `include_granted_scopes`、`access_type=offline`、`prompt=consent` 確保拿到 refresh token。回來時檢查 Google 帳號（`sub`）必須和登入的是同一個，scope 也真的有勾。',
+        },
+        {
+          edge: 'api-spotify',
+          note: 'Spotify：Authorization Code + PKCE。驗證狀態與 verifier 放在 Redis（10 分鐘），callback 換到的 token 先加密暫存（5 分鐘），轉回 API 自己的網域後，只有開始這個流程的 session 能領走；別人點了授權連結也綁不到他的帳號。',
         },
         {
           edge: 'api-pgUsers',
@@ -793,12 +827,12 @@ window.ARCH = {
         },
         {
           edge: 'worker-spotify',
-          note: '同一個 adapter 介面；收到 429 時所有 Spotify 任務一起暫停。',
+          note: '匯出到 Spotify 時才把每首歌對到 Spotify：先查共用對應表，再用 MusicBrainz 給的 ISRC 精確查同一個錄音，最後用歌名 + 歌手搜尋、以同一套規則評分；結果寫回 `platform_mappings`。之後的建清單、去重加歌和 YouTube 共用同一段程式；收到 429 時所有 Spotify 任務一起暫停到 `Retry-After`。',
         },
         { edge: 'worker-songlink', note: '為每首歌產生跨平台連結。' },
         {
           edge: 'worker-stream',
-          note: '每加一首推一次進度；完成後狀態回到 `done` 並附上清單網址。失敗時也回到 `done`（歌曲結果都還在），記下 `export_error`，可以再按一次。',
+          note: '每加一首推一次進度；完成後狀態回到 `done` 並附上清單網址。失敗時也回到 `done`（歌曲結果都還在），錯誤記在 `playlist_exports.error`，可以再按一次。每個平台各有一筆 `playlist_exports`，同一個任務可以同時有 YouTube 和 Spotify 清單。',
         },
       ],
     },

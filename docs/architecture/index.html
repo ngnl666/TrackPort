@@ -128,6 +128,10 @@
     color: var(--bg);
     border-color: var(--ink);
   }
+  /* The panels below set display: grid, which would override the hidden attribute */
+  [hidden] {
+    display: none !important;
+  }
   .main {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);

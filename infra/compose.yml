@@ -70,6 +70,25 @@ services:
       start_period: 20s
       retries: 5
 
+  # Daily pg_dump (infra/backup.sh). Off locally unless asked for:
+  #   docker compose -f infra/compose.yml --profile backup run --rm backup run
+  backup:
+    image: postgres:17-alpine
+    profiles: ['backup']
+    entrypoint: ['/bin/sh', '/backup.sh']
+    command: ['schedule']
+    environment:
+      PGHOST: postgres
+      PGUSER: trackport
+      PGPASSWORD: ${POSTGRES_PASSWORD:-trackport}
+      PGDATABASE: trackport
+      BACKUP_KEEP_DAYS: 7
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+
 volumes:
   pgdata:
   redisdata:

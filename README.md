@@ -56,15 +56,30 @@ pnpm dev                          # web :3000、api :4000
 - 截圖解析用 Sonnet 5.5，同一把 `ANTHROPIC_API_KEY`；一次最多 3 張，瀏覽器會先縮圖。
 - `SEMANTIC_CACHE`（預設 `on`）：比對仲裁前的 semantic cache。第一次啟動會從 Hugging Face 下載 embedding 模型（約 120 MB，存在 `node_modules` 裡的快取）；`off` 則完全不載入模型。Docker image 已經內建模型（`MODEL_CACHE_DIR=/app/models`）。
 
-| 指令                                   | 說明                                                               |
-| -------------------------------------- | ------------------------------------------------------------------ |
-| `pnpm build` / `pnpm typecheck`        | 全部套件                                                           |
-| `pnpm test`                            | 單元測試                                                           |
-| `pnpm test:e2e`                        | API 整合測試（需要 `pnpm infra:up`）                               |
-| `pnpm lint`                            | oxlint                                                             |
-| `pnpm db:generate`                     | 改 `packages/db/src/schema.ts` 後產生 migration                    |
-| `pnpm db:studio`                       | 用 Drizzle Studio 瀏覽本機資料庫（`https://local.drizzle.studio`） |
-| `pnpm --filter @trackport/worker eval` | 跑評測集，見 [`eval/README.md`](eval/README.md)                    |
+匯出到 Spotify（第 6 週，需要 Spotify Premium）：
+
+1. [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) → Create app。Redirect URI 填 `http://127.0.0.1:4000/auth/spotify/callback`（Spotify 不接受 `localhost`；正式環境另外加 `https://api.<domain>/auth/spotify/callback`），API 勾 Web API。
+2. 在 app 的 Settings 複製 Client ID 填進 `SPOTIFY_CLIENT_ID`。用 PKCE，不需要 client secret。
+3. 要用的 Spotify 帳號加進 app 的 User Management（擁有者以外最多 5 個）。
+4. `.env`：`SPOTIFY_REDIRECT_URI` 和 Dashboard 一字不差；`SPOTIFY_ALLOWED_SUBS` 是可以連結 Spotify 的 Google 帳號 sub（逗號分隔，管理者不用列）。也需要 `TOKEN_ENCRYPTION_KEY`。
+5. 重新啟動 `pnpm dev`，在任務頁按「連結 Spotify 帳號」→「建立 Spotify 播放清單」。
+
+資料庫備份（第 6 週）：正式環境的 `backup` 容器每天台北時間凌晨 3 點 `pg_dump` 到 `/opt/trackport/backups`，保留 7 天。本機：
+
+```bash
+docker compose -f infra/compose.yml --profile backup run --rm backup run     # 備份一次到 infra/backups
+docker compose -f infra/compose.yml --profile backup run --rm backup check   # 還原演練：還原到暫存資料庫並比對筆數
+```
+
+| 指令                                   | 說明                                                                         |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| `pnpm build` / `pnpm typecheck`        | 全部套件                                                                     |
+| `pnpm test`                            | 單元測試                                                                     |
+| `pnpm test:e2e`                        | API 整合測試與 Playwright 瀏覽器測試（需要 `pnpm infra:up` 與 `pnpm build`） |
+| `pnpm lint`                            | oxlint                                                                       |
+| `pnpm db:generate`                     | 改 `packages/db/src/schema.ts` 後產生 migration                              |
+| `pnpm db:studio`                       | 用 Drizzle Studio 瀏覽本機資料庫（`https://local.drizzle.studio`）           |
+| `pnpm --filter @trackport/worker eval` | 跑評測集，見 [`eval/README.md`](eval/README.md)                              |
 
 ## API
 
@@ -80,10 +95,12 @@ pnpm dev                          # web :3000、api :4000
 | `GET /jobs/:id/events`                          | SSE 即時進度；`?after=` 從快照的游標開始，斷線用 `Last-Event-ID` 接續                                 |
 | `GET /jobs/:id/tracks`                          | 每首歌與它的候選影片（人工確認頁）                                                                    |
 | `PATCH /jobs/:id/tracks/:trackId`               | 人工確認任何一首：選候選、貼 YouTube 網址或略過；結果寫回對應表                                       |
-| `POST /jobs/:id/export`                         | 匯出到 YouTube（同一個任務再匯出只補上缺少的歌）；回 202 與事件游標                                   |
+| `POST /jobs/:id/export`                         | 匯出到 YouTube 或 Spotify（`target`；同一個任務再匯出只補上缺少的歌）；回 202 與事件游標              |
 | `GET /jobs/:id/export/csv`                      | 匯出 CSV（含 YouTube 與 song.link 連結）                                                              |
 | `GET /auth/google/youtube`                      | Incremental authorization：只在匯出前要 YouTube 權限                                                  |
 | `POST /auth/google/youtube/disconnect`          | 撤銷 YouTube 授權並刪除 token                                                                         |
+| `GET /auth/spotify`                             | 連結 Spotify（PKCE，只開放白名單）；callback 與 `GET /auth/spotify/finish` 完成綁定                   |
+| `POST /auth/spotify/disconnect`                 | 刪除 Spotify token                                                                                    |
 | `GET /events/ping`                              | SSE 連線測試：每 2 秒一則、共 30 則                                                                   |
 
 `POST /jobs` 的錯誤：本月次數用完回 429（附重置日），全站每日 Claude 預算用完回 503；系統原因失敗的任務會自動退還次數。
@@ -104,7 +121,7 @@ pnpm dev                          # web :3000、api :4000
 
 ![Semantic cache 門檻曲線](docs/scache-curve.svg)
 
-Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢查（候選影片、版本、歌名），原因與數據見 [ADR-0008](docs/adr/0008-semantic-cache-and-screenshots.md)。
+Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢查（候選影片、版本、歌名），原因與數據見 [ADR-0008](docs/adr/0008-semantic-cache-and-screenshots.md)。Spotify 匯出的設計（匯出時才對歌、授權狀態放 Redis、匯出狀態依平台分表）見 [ADR-0009](docs/adr/0009-spotify-export.md)。
 
 ## 第 1 週上線清單
 

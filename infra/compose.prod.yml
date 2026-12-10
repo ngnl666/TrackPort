@@ -1,6 +1,6 @@
 # Production overrides: docker compose -f compose.yml -f compose.prod.yml up -d
 # Memory budget for the 2 GiB host (estimates; tune with docker stats after launch):
-#   PostgreSQL 256 MB, Redis 128 MB, Caddy 64 MB, backend 900 MB, ~600 MB left for the OS
+#   PostgreSQL 256 MB, Redis 128 MB, Caddy 64 MB, backend 900 MB, backup 64 MB, ~550 MB for the OS
 services:
   postgres:
     ports: !reset []
@@ -27,6 +27,16 @@ services:
       # under mem_limit. Measured peak 503 MiB with the model loaded (ADR-0008)
       NODE_OPTIONS: --max-old-space-size=512
     mem_limit: 900m
+    restart: unless-stopped
+
+  # Always on in production; dumps land on the host, outside the Docker volumes, so removing
+  # the volumes (or the containers) never takes the backups with them
+  backup:
+    profiles: !reset []
+    volumes: !override
+      - ./backup.sh:/backup.sh:ro
+      - /opt/trackport/backups:/backups
+    mem_limit: 64m
     restart: unless-stopped
 
   caddy:

@@ -23,7 +23,8 @@ set +a
 export BACKEND_IMAGE="$IMAGE"
 
 compose() { docker compose -f compose.yml -f compose.prod.yml "$@"; }
-compose pull backend caddy postgres redis
+mkdir -p /opt/trackport/backups
+compose pull backend caddy postgres redis backup
 compose up -d --remove-orphans --wait --wait-timeout 120
 docker image prune -f >/dev/null
 compose ps

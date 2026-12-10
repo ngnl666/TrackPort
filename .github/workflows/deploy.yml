@@ -78,7 +78,7 @@ jobs:
           fi
 
           ssh_opts=(-i ~/.ssh/ec2.pem -o ConnectTimeout=15)
-          scp "${ssh_opts[@]}" infra/compose.yml infra/compose.prod.yml infra/Caddyfile scripts/deploy-remote.sh \
+          scp "${ssh_opts[@]}" infra/compose.yml infra/compose.prod.yml infra/Caddyfile infra/backup.sh scripts/deploy-remote.sh \
             "$EC2_USER@$EC2_HOST:/opt/trackport/"
           # Pass the token via stdin so it never shows up in the remote command line or ps
           printf '%s' "$GHCR_TOKEN" | ssh "${ssh_opts[@]}" "$EC2_USER@$EC2_HOST" \
