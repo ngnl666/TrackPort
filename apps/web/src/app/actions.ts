@@ -26,12 +26,24 @@ export async function createJob(
   const cookieHeader = (await cookies()).toString();
   if (!cookieHeader) return { error: '請先登入' };
 
+  const files = formData.getAll('images').filter((f): f is File => f instanceof File);
   const text = String(formData.get('text') ?? '');
-  // A lone playlist link means "read this playlist"; anything else is a pasted list
+  // Screenshots win; a lone playlist link means "read this playlist"; anything else is text
   const body = CreateJobRequest.safeParse(
-    parsePlaylistLink(text)
-      ? { sourceType: 'youtube_playlist', url: text, targetPlatform: 'youtube' }
-      : { sourceType: 'text', text, targetPlatform: 'youtube' },
+    files.length > 0
+      ? {
+          sourceType: 'screenshot',
+          images: await Promise.all(
+            files.map(async (f) => ({
+              mediaType: f.type,
+              data: Buffer.from(await f.arrayBuffer()).toString('base64'),
+            })),
+          ),
+          targetPlatform: 'youtube',
+        }
+      : parsePlaylistLink(text)
+        ? { sourceType: 'youtube_playlist', url: text, targetPlatform: 'youtube' }
+        : { sourceType: 'text', text, targetPlatform: 'youtube' },
   );
   if (!body.success) return { error: body.error.issues[0]?.message ?? '內容格式不正確' };
 

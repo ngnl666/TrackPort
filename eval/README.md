@@ -67,3 +67,16 @@ EXTERNAL_API_MODE=replay pnpm --filter @trackport/worker eval            # 離�
 | 2026-12-09 | 第 3 週：規則評分 + Claude 仲裁         | 100%       | **88%**    | 門檻 0.75：規則自己決定 90% 的歌，準確率 93.3%；4 首留待人工確認，都是官方版本不在搜尋前 5 筆（結果檔 `2026-12-09T06-46-13-457Z.json`） |
 
 從初版到最終版做了什麼，見 [`docs/challenges.md`](../docs/challenges.md) 第 12 項。
+
+## Semantic cache（第 5 週）
+
+```bash
+pnpm --filter @trackport/worker build
+pnpm --filter @trackport/worker scache:curve                                   # 門檻曲線，不花任何 API；第一次會下載模型
+pnpm --filter @trackport/worker scache:curve --chart=docs/scache-curve.svg     # 重畫文件裡的曲線
+EXTERNAL_API_MODE=fill pnpm --filter @trackport/worker scache:cost --max-searches=10   # 快取前後的 Claude 成本
+pnpm --filter @trackport/worker scache:audit                                   # 抽樣的命中請 Claude 重判
+```
+
+- `scache:curve` 用 `dataset.jsonl` 每首歌標註的各種寫法當正例，`scache-distractors.jsonl`（同歌手的其他歌、同名不同歌手）當難分辨的負例。`--model=`、`--format=` 可以比較其他模型與文字格式。
+- `scache:cost` 先照原本寫法跑一遍（填滿對應表和快取），再把過 Claude 仲裁的歌換一種寫法、各跑一次「沒快取／有快取」。換寫法的搜尋要花真實配額，`--max-searches` 是上限；用自己的快取 key 與索引，跑完會刪掉。

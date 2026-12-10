@@ -256,3 +256,27 @@ export function decide(scores: number[]): RuleDecision {
   if (top >= THRESHOLDS.judge) return { kind: 'judge' };
   return { kind: 'review', index: 0 };
 }
+
+/**
+ * The semantic cache's exact check on a hit. Embeddings put "周杰倫 七里香" as close to
+ * "周杰倫 稻香" as to "Jay Chou 七里香", and "All Too Well" next to "All Too Well (10 Minute
+ * Version)", so a cached "this video is the song" verdict is reused only when:
+ *   - the cached video's title names this request's title (or an alias) and carries no version
+ *     marker the request lacks, and
+ *   - the title of the request that was cached appears in this request's title or aliases, so a
+ *     longer title ("bad guy (with Justin Bieber)") is not reused for a shorter one.
+ * Measured with `pnpm --filter @trackport/worker scache:curve`; see eval/results/scache-curve-*.json.
+ */
+export function confirmsCachedVideo(
+  track: TrackQuery,
+  video: VideoCandidate,
+  cachedTitles: string[],
+): boolean {
+  const b = scoreCandidate(track, video);
+  if (b.title < CACHE_MIN_TITLE || b.versionPenalty !== 0) return false;
+  const titles = [track.title, ...track.titleAliases];
+  return cachedTitles.some((c) => titles.some((t) => containment(c, t) >= CACHE_MIN_TITLE));
+}
+
+/** Share of one title's characters the other must contain for a cache hit to count */
+export const CACHE_MIN_TITLE = 0.5;

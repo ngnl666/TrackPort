@@ -1,0 +1,328 @@
+{
+  "at": "2026-12-10T07:46:33.455Z",
+  "mode": "fill",
+  "judgedInPass1": 20,
+  "pass1": {
+    "parse": {
+      "tokens": 7587,
+      "usd": 0.0026923000000000003
+    },
+    "judge": {
+      "calls": 20,
+      "tokens": 25188,
+      "usd": 0.001976855
+    }
+  },
+  "variants": [
+    {
+      "line": "林俊杰 - 江南",
+      "off": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1278,
+            "outputTokens": 58,
+            "costUsd": 0.00010307,
+            "latencyMs": 2
+          }
+        ],
+        "status": "matched",
+        "correct": true
+      },
+      "on": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "costUsd": 0,
+            "latencyMs": 24,
+            "cacheLayer": "semantic"
+          }
+        ],
+        "status": "matched",
+        "correct": true
+      }
+    },
+    {
+      "line": "张惠妹 - 听海",
+      "off": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      },
+      "on": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      }
+    },
+    {
+      "line": "草东没有派对 - 大风吹",
+      "off": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      },
+      "on": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      }
+    },
+    {
+      "line": "Hebe - 小幸运",
+      "off": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1182,
+            "outputTokens": 58,
+            "costUsd": 0.00009347,
+            "latencyMs": 2
+          }
+        ],
+        "status": "matched",
+        "correct": false
+      },
+      "on": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1182,
+            "outputTokens": 58,
+            "costUsd": 0.00009347,
+            "latencyMs": 2
+          }
+        ],
+        "status": "matched",
+        "correct": false
+      }
+    },
+    {
+      "line": "Jonathan Lee - 山丘",
+      "off": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      },
+      "on": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      }
+    },
+    {
+      "line": "Jolin Tsai - Ugly Beauty",
+      "off": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      },
+      "on": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      }
+    },
+    {
+      "line": "落日飞车 - My Jinji",
+      "off": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      },
+      "on": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      }
+    },
+    {
+      "line": "鬍子男dism - ビンテージ",
+      "off": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      },
+      "on": {
+        "calls": [],
+        "status": "matched",
+        "correct": true
+      }
+    },
+    {
+      "line": "Sheena Ringo - Marunouchi Sadistic",
+      "off": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1108,
+            "outputTokens": 58,
+            "costUsd": 0.00008607,
+            "latencyMs": 2
+          }
+        ],
+        "status": "matched",
+        "correct": true
+      },
+      "on": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1108,
+            "outputTokens": 58,
+            "costUsd": 0.00008607,
+            "latencyMs": 1
+          }
+        ],
+        "status": "matched",
+        "correct": true
+      }
+    },
+    {
+      "line": "YOASOBI - Racing into the Night",
+      "off": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1124,
+            "outputTokens": 58,
+            "costUsd": 0.00008767,
+            "latencyMs": 0
+          }
+        ],
+        "status": "matched",
+        "correct": false
+      },
+      "on": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1124,
+            "outputTokens": 58,
+            "costUsd": 0.00008767,
+            "latencyMs": 1
+          }
+        ],
+        "status": "matched",
+        "correct": false
+      }
+    },
+    {
+      "line": "Aimer - Zankyosanka",
+      "off": {
+        "calls": [],
+        "status": "matched",
+        "correct": false
+      },
+      "on": {
+        "calls": [],
+        "status": "matched",
+        "correct": false
+      }
+    },
+    {
+      "line": "宇多田光 - First Love",
+      "off": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1158,
+            "outputTokens": 58,
+            "costUsd": 0.00009107,
+            "latencyMs": 1
+          }
+        ],
+        "status": "needs_review",
+        "correct": false
+      },
+      "on": {
+        "calls": [
+          {
+            "model": "claude-haiku-5-5",
+            "inputTokens": 1158,
+            "outputTokens": 58,
+            "costUsd": 0.00009107,
+            "latencyMs": 1
+          }
+        ],
+        "status": "needs_review",
+        "correct": false
+      }
+    },
+    {
+      "line": "Ado - Usseewa",
+      "off": {
+        "calls": [],
+        "status": "skipped",
+        "correct": null,
+        "skipped": "search cap"
+      },
+      "on": {
+        "calls": [],
+        "status": "skipped",
+        "correct": null,
+        "skipped": "search cap"
+      }
+    },
+    {
+      "line": "Mrs. GREEN APPLE - Que Sera Sera",
+      "off": {
+        "calls": [],
+        "status": "skipped",
+        "correct": null,
+        "skipped": "search cap"
+      },
+      "on": {
+        "calls": [],
+        "status": "skipped",
+        "correct": null,
+        "skipped": "search cap"
+      }
+    },
+    {
+      "line": "防彈少年團 - Dynamite",
+      "off": {
+        "calls": [],
+        "status": "skipped",
+        "correct": null,
+        "skipped": "search cap"
+      },
+      "on": {
+        "calls": [],
+        "status": "skipped",
+        "correct": null,
+        "skipped": "search cap"
+      }
+    },
+    {
+      "line": "Justin Bieber - bad guy",
+      "off": {
+        "calls": [],
+        "status": "skipped",
+        "correct": null,
+        "skipped": "search cap"
+      },
+      "on": {
+        "calls": [],
+        "status": "skipped",
+        "correct": null,
+        "skipped": "search cap"
+      }
+    }
+  ],
+  "off": {
+    "calls": 5,
+    "tokens": 6140,
+    "usd": 0.00046134999999999997
+  },
+  "on": {
+    "calls": 4,
+    "tokens": 4804,
+    "usd": 0.00035828000000000005,
+    "hits": 1
+  },
+  "wrongHits": 0,
+  "liveSearches": 0
+}

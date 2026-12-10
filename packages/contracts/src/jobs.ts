@@ -24,7 +24,13 @@ const nonEmptyLines = (text: string) => text.split(/\r?\n/).filter((l) => l.trim
 export const UNSUPPORTED_PLAYLIST_MESSAGE =
   '這種清單無法讀取（自動產生的合輯、喜歡的影片、稍後觀看）。請改用公開或不公開的播放清單。';
 
-/** POST /jobs body: pasted text, or a YouTube playlist link. Screenshots arrive in week 5 */
+export const ScreenshotMediaType = z.enum(['image/jpeg', 'image/png', 'image/webp']);
+export type ScreenshotMediaType = z.infer<typeof ScreenshotMediaType>;
+
+/** base64 is 4/3 of the bytes; checked again on the decoded bytes by the api */
+const maxBase64 = Math.ceil(LIMITS.maxScreenshotBytes / 3) * 4;
+
+/** POST /jobs body: pasted text, a YouTube playlist link, or up to 3 screenshots */
 export const CreateJobRequest = z.discriminatedUnion('sourceType', [
   z.object({
     sourceType: z.literal('text'),
@@ -50,6 +56,19 @@ export const CreateJobRequest = z.discriminatedUnion('sourceType', [
         else if ('unsupported' in link)
           ctx.addIssue({ code: 'custom', message: UNSUPPORTED_PLAYLIST_MESSAGE });
       }),
+    targetPlatform: TargetPlatform.default('youtube'),
+  }),
+  z.object({
+    sourceType: z.literal('screenshot'),
+    images: z
+      .array(
+        z.object({
+          mediaType: ScreenshotMediaType,
+          data: z.base64().max(maxBase64, '圖片太大，請換一張較小的截圖'),
+        }),
+      )
+      .min(1, '請選擇至少一張截圖')
+      .max(LIMITS.maxScreenshotsPerJob, `一次最多 ${LIMITS.maxScreenshotsPerJob} 張截圖`),
     targetPlatform: TargetPlatform.default('youtube'),
   }),
 ]);

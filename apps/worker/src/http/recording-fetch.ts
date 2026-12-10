@@ -43,7 +43,15 @@ async function bodyText(body: RequestInit['body']): Promise<string> {
  * (via its `fetch` option) all record and replay the same way. Fixtures are keyed by method, URL
  * without secrets, and request body; headers (API keys) are never stored.
  */
-export function createRecordingFetch(mode: ExternalApiMode, dir: string): typeof fetch {
+export function createRecordingFetch(
+  mode: ExternalApiMode,
+  dir: string,
+  /**
+   * Called just before a request really goes to the network (not served from a fixture), with
+   * its URL minus secrets. Scripts use it to count and cap live calls; throwing aborts the call
+   */
+  beforeNetwork?: (url: string) => void,
+): typeof fetch {
   if (mode === 'live') return fetch;
 
   return async (input, init) => {
@@ -67,6 +75,7 @@ export function createRecordingFetch(mode: ExternalApiMode, dir: string): typeof
       throw new Error(`No recorded response for ${request.method} ${url} (expected ${file})`);
     }
 
+    beforeNetwork?.(url);
     const res = await fetch(input, init);
     // Busy and rate-limited answers are transient: replaying them would freeze a failure that
     // the next record run could fix, so they pass through without becoming fixtures

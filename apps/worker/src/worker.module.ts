@@ -25,11 +25,14 @@ import { EXPORT_QUEUE } from './export/export-queue.js';
 import { ExportProcessor, type ExportJobData } from './export/export.processor.js';
 import { HTTP_FETCH } from './http/recording-fetch.js';
 import { ARBITER, ClaudeArbiter, type Arbiter } from './llm/arbiter.js';
+import { ClaudeScreenshotParser, SCREENSHOT_PARSER } from './llm/screenshot-parser.js';
 import { ClaudeTrackParser, TRACK_PARSER } from './llm/track-parser.js';
+import { EMBEDDER, LocalEmbedder, type Embedder } from './matching/embedding.service.js';
 import { MAPPING_STORE, type MappingStore } from './matching/mapping-store.js';
 import { MatchingEngine, redisSearchCache, type QuotaBudget } from './matching/matching-engine.js';
 import { nextQuotaReset, YOUTUBE_QUOTA } from './matching/quota-budget.js';
 import { RedisRateLimiter } from './matching/rate-limiter.js';
+import { RedisJudgeCache } from './matching/semantic-cache.service.js';
 import { GOOGLE_TOKENS, type GoogleTokenStore } from './oauth/google-tokens.js';
 
 const ANTHROPIC = Symbol('trackport.anthropic');
@@ -95,9 +98,19 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
     @Inject(ConversionProcessor) private readonly conversion: ConversionProcessor,
     @Inject(ExportProcessor) private readonly exporter: ExportProcessor,
+    @Inject(EMBEDDER) private readonly embedder: Embedder | null,
   ) {}
 
   onApplicationBootstrap(): void {
+    // Load the embedding model in the background: the first unsure match should not wait for
+    // it, and a failure (no network on the first download) only turns the cache off for now
+    if (this.embedder instanceof LocalEmbedder) {
+      const started = Date.now();
+      this.embedder.warmUp().then(
+        () => this.logger.log(`embedding model ready in ${Date.now() - started} ms`),
+        (err: unknown) => this.logger.warn({ err }, 'embedding model failed to load'),
+      );
+    }
     this.workers = [
       runQueue<ConversionJobData>(
         CONVERSION_QUEUE,
@@ -141,6 +154,12 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
       useFactory: (client: Anthropic | null) => (client ? new ClaudeTrackParser(client) : null),
     },
     {
+      provide: SCREENSHOT_PARSER,
+      inject: [ANTHROPIC],
+      useFactory: (client: Anthropic | null) =>
+        client ? new ClaudeScreenshotParser(client) : null,
+    },
+    {
       provide: ARBITER,
       inject: [ANTHROPIC],
       useFactory: (client: Anthropic | null) => (client ? new ClaudeArbiter(client) : null),
@@ -165,8 +184,22 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
         tokens ? (userId) => new YouTubePlaylistApi(userId, tokens) : null,
     },
     {
+      provide: EMBEDDER,
+      inject: [WORKER_CONFIG],
+      useFactory: (c: WorkerConfig): Embedder | null =>
+        c.semanticCache ? new LocalEmbedder(undefined, c.modelCacheDir) : null,
+    },
+    {
       provide: MatchingEngine,
-      inject: [REDIS, MAPPING_STORE, YOUTUBE_CLIENT, MUSICBRAINZ_CLIENT, ARBITER, YOUTUBE_QUOTA],
+      inject: [
+        REDIS,
+        MAPPING_STORE,
+        YOUTUBE_CLIENT,
+        MUSICBRAINZ_CLIENT,
+        ARBITER,
+        YOUTUBE_QUOTA,
+        EMBEDDER,
+      ],
       useFactory: (
         redis: Redis,
         mappings: MappingStore,
@@ -174,6 +207,7 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
         musicbrainz: MusicBrainzClient | null,
         arbiter: Arbiter | null,
         quota: QuotaBudget,
+        embedder: Embedder | null,
       ) => {
         const logger = new Logger('MatchingEngine');
         return new MatchingEngine({
@@ -183,6 +217,7 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
           arbiter,
           quota,
           searchCache: redisSearchCache(redis),
+          judgeCache: embedder ? new RedisJudgeCache(redis, embedder) : null,
           warn: (message, extra) => logger.warn(extra, message),
         });
       },

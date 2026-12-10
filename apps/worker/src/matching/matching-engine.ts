@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import type { MusicBrainzClient, Recording } from '../adapters/musicbrainz.adapter.js';
 import type { VideoDetails, VideoResult, YouTubeClient } from '../adapters/youtube.adapter.js';
 import { failures, QuotaExhausted } from '../errors.js';
-import type { Arbiter } from '../llm/arbiter.js';
+import { JUDGE_MODEL, type Arbiter } from '../llm/arbiter.js';
 import type { LlmCallRecord } from '../llm/track-parser.js';
 import type { DecidedBy, MappedVideo, MappingStore } from './mapping-store.js';
 import { aliasKey } from './normalize.js';
 import { decide, scoreCandidate, type ScoreBreakdown, type VideoCandidate } from './score.js';
+import type { JudgeCache } from './semantic-cache.service.js';
 
 export interface TrackInput {
   artist: string | null;
@@ -71,6 +72,8 @@ export interface MatchingDeps {
   arbiter: Arbiter | null;
   quota: QuotaBudget;
   searchCache: SearchCache | null;
+  /** Semantic cache in front of Claude's arbitration; null when turned off */
+  judgeCache?: JudgeCache | null;
   warn: (message: string, extra: Record<string, unknown>) => void;
 }
 
@@ -85,7 +88,7 @@ const MIN_JUDGE_CONFIDENCE = 0.7;
  *   2. MusicBrainz -> canonical track -> mapping table (free, 1 req/s)
  *   2b. the source playlist's own video, unless it clearly disagrees (free)
  *   3. YouTube search, charged to the quota budget   (100 units)
- *   4. rule score; Claude only when the rule is unsure
+ *   4. rule score; Claude only when the rule is unsure, after the semantic cache
  * Every decided match is written back, so the next request for the song stops at step 1.
  */
 export class MatchingEngine {
@@ -329,17 +332,53 @@ export class MatchingEngine {
     candidates: ScoredCandidate[],
     ctx: MatchContext,
   ) {
-    if (!this.deps.arbiter || !(await ctx.mayUseClaude())) return null;
+    const query = {
+      ...track,
+      artistAliases: [...new Set([...track.artistAliases, ...(recording?.artistNames ?? [])])],
+      durationMs: recording?.durationMs ?? null,
+    };
+
+    // The semantic cache first: a verdict Claude already gave for this song, written another
+    // way, costs nothing (and works even once the day's Claude budget is spent)
+    let cache = this.deps.judgeCache ?? null;
+    if (cache) {
+      const started = Date.now();
+      try {
+        const hit = await cache.find(query, candidates);
+        if (hit) {
+          await ctx.recordClaudeCall({
+            model: JUDGE_MODEL,
+            inputTokens: 0,
+            outputTokens: 0,
+            costUsd: 0,
+            latencyMs: Date.now() - started,
+            cacheLayer: 'semantic',
+          });
+          return { index: hit.index, confidence: hit.confidence };
+        }
+      } catch (err) {
+        // A cache outage (embedding model, Redis) only means asking Claude as before
+        this.deps.warn('Semantic cache lookup failed; asking Claude', {
+          err: err instanceof Error ? err.message : String(err),
+        });
+        cache = null;
+      }
+    }
+
     try {
-      const verdict = await this.deps.arbiter.choose(
-        {
-          ...track,
-          artistAliases: [...new Set([...track.artistAliases, ...(recording?.artistNames ?? [])])],
-          durationMs: recording?.durationMs ?? null,
-        },
-        candidates,
-      );
+      if (!this.deps.arbiter || !(await ctx.mayUseClaude())) return null;
+      const verdict = await this.deps.arbiter.choose(query, candidates);
       await ctx.recordClaudeCall(verdict.call);
+      // Only confident answers are worth reusing; refusals and doubts are asked again
+      if (cache && verdict.index !== null && verdict.confidence >= MIN_JUDGE_CONFIDENCE) {
+        await cache
+          .save(query, candidates[verdict.index]!, verdict.confidence)
+          .catch((err: unknown) =>
+            this.deps.warn('Semantic cache save failed', {
+              err: err instanceof Error ? err.message : String(err),
+            }),
+          );
+      }
       return verdict;
     } catch (err) {
       // Arbitration is an upgrade over manual review, never a reason to fail the job
@@ -347,6 +386,8 @@ export class MatchingEngine {
         err: err instanceof Error ? err.message : String(err),
       });
       return null;
+    } finally {
+      await cache?.release(query, candidates).catch(() => undefined);
     }
   }
 }

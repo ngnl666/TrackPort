@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { createHash } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
@@ -10,6 +11,7 @@ import {
 } from '@trackport/contracts';
 import {
   canonicalTracks,
+  conversionJobs,
   createDb,
   eq,
   llmCalls,
@@ -23,10 +25,13 @@ import {
   CONVERSION_QUEUE,
   failures,
   JobFailure,
+  IMAGE_PROMPT_VERSION,
   quotaDay,
+  SCREENSHOT_PARSER,
   TRACK_PARSER,
   YOUTUBE_CLIENT,
   type ParsedTrack,
+  type ScreenshotParser,
   type TrackParser,
   type YouTubeClient,
 } from '@trackport/worker';
@@ -49,6 +54,8 @@ const env = loadEnv({
   API_PUBLIC_URL: 'http://localhost:4000',
   WEB_PUBLIC_URL: 'http://localhost:3000',
   SESSION_SECRET: 'e2e-session-secret-that-is-long-enough',
+  // The real embedding model is tested on its own (semantic-cache.e2e-spec.ts)
+  SEMANTIC_CACHE: 'off',
   QUEUE_PREFIX: 'e2e',
   CLAUDE_DAILY_BUDGET_USD: '1',
 });
@@ -132,6 +139,42 @@ const fakeYouTube: YouTubeClient = {
   },
 };
 
+/** Sonnet stand-in: every screenshot shows the same two songs; counts the calls */
+let screenshotCalls = 0;
+const fakeScreenshots: ScreenshotParser = {
+  async parseImages(images) {
+    screenshotCalls++;
+    return {
+      tracks: images.flatMap((_, i) =>
+        (['Alpha - shot song', 'Beta - shot song'] as const).map((raw) => ({
+          raw: `${raw} ${i + 1} ${RUN}`,
+          artist: raw.split(' - ')[0]!,
+          artistAliases: [],
+          title: `${raw.split(' - ')[1]} ${i + 1} ${RUN}`,
+          titleAliases: [],
+          version: null,
+          confidence: 0.95,
+        })),
+      ),
+      call: {
+        model: 'claude-sonnet-5-5',
+        inputTokens: 2_000,
+        outputTokens: 200,
+        costUsd: 0.006,
+        latencyMs: 5,
+      },
+    };
+  },
+};
+
+/** A PNG-signed blob of a given size, unique to this run so the image cache starts cold */
+const png = (bytes: number) => {
+  const b = Buffer.alloc(bytes, 7);
+  Buffer.from('89504e470d0a1a0a', 'hex').copy(b);
+  Buffer.from(RUN).copy(b, 16);
+  return b.toString('base64');
+};
+
 describe('Jobs (e2e)', () => {
   let app: NestExpressApplication;
   let handle: DbHandle;
@@ -188,6 +231,8 @@ describe('Jobs (e2e)', () => {
       .useValue(fakeParser)
       .overrideProvider(YOUTUBE_CLIENT)
       .useValue(fakeYouTube)
+      .overrideProvider(SCREENSHOT_PARSER)
+      .useValue(fakeScreenshots)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });
     configureApp(app, env);
@@ -212,6 +257,13 @@ describe('Jobs (e2e)', () => {
       .delete(canonicalTracks)
       .where(sql`${canonicalTracks.title} like ${'%' + RUN + '%'}`);
     for (const k of (await redis?.keys(`map:youtube:*${RUN}*`)) ?? []) await redis.del(k);
+    // The screenshot test's exact-cache entry
+    const shot = createHash('sha256')
+      .update(Buffer.from(png(700_000), 'base64'))
+      .digest('hex');
+    await redis?.del(
+      `icache:${IMAGE_PROMPT_VERSION}:${createHash('sha256').update(shot).digest('hex')}`,
+    );
     // The quota test leaves a job parked until tomorrow in the e2e queue
     const queue = new Queue(CONVERSION_QUEUE, { connection: redis, prefix: 'e2e' });
     await queue.obliterate({ force: true });
@@ -394,6 +446,61 @@ describe('Jobs (e2e)', () => {
     expect(mix.body.message).toMatch(/自動產生的合輯/);
     await postPlaylist('https://www.youtube.com/watch?v=dQw4w9WgXcQ').expect(400);
     expect(await used()).toBe(before);
+  });
+
+  const postShots = (images: { mediaType: string; data: string }[]) =>
+    http()
+      .post('/jobs')
+      .set('Cookie', cookie)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ sourceType: 'screenshot', images });
+
+  it('reads screenshots, then keeps only their hashes', async () => {
+    const before = screenshotCalls;
+    // ~1 MB of JSON: past Nest's default 100 KB, within the /jobs limit
+    const res = await postShots([{ mediaType: 'image/png', data: png(700_000) }]).expect(202);
+    const job = await waitForEnd(res.body.jobId);
+    expect(job).toMatchObject({ status: 'done', sourceType: 'screenshot' });
+    expect(job.tracks.map((t) => t.title)).toEqual([`shot song 1 ${RUN}`, `shot song 1 ${RUN}`]);
+    expect(screenshotCalls).toBe(before + 1);
+
+    const row = await handle.db.query.conversionJobs.findFirst({
+      where: eq(conversionJobs.id, job.id),
+    });
+    const { images } = row!.sourcePayload as { images: Record<string, unknown>[] };
+    expect(images[0]).toEqual({
+      mediaType: 'image/png',
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+  });
+
+  it('answers the same screenshots from the exact image cache, at no cost', async () => {
+    const before = screenshotCalls;
+    const res = await postShots([{ mediaType: 'image/png', data: png(700_000) }]).expect(202);
+    const job = await waitForEnd(res.body.jobId);
+    expect(job.status).toBe('done');
+    expect(screenshotCalls).toBe(before);
+    const calls = await handle.db.select().from(llmCalls).where(eq(llmCalls.jobId, job.id));
+    expect(calls).toMatchObject([
+      { purpose: 'parse_image', cacheLayer: 'exact_image', costUsd: '0.000000' },
+    ]);
+  });
+
+  it('rejects a file that is not the image it claims to be, before charging', async () => {
+    const before = await used();
+    const jpegNamedPng = Buffer.from('ffd8ffe000104a464946', 'hex').toString('base64');
+    const res = await postShots([{ mediaType: 'image/png', data: jpegNamedPng }]).expect(400);
+    expect(res.body.code).toBe('invalid_screenshot');
+    await postShots([]).expect(400);
+    expect(await used()).toBe(before);
+  });
+
+  it('keeps the 100 KB body limit on every other route', async () => {
+    await http()
+      .post('/auth/logout')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ padding: 'x'.repeat(200_000) }))
+      .expect(413);
   });
 
   it('marks a job failed and refunds the quota when the failure is on our side', async () => {

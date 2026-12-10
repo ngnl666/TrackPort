@@ -1,5 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { LIMITS, quotaPeriod, type JobStatus } from '@trackport/contracts';
+import type { Redis } from 'ioredis';
+import { createHash } from 'node:crypto';
+import {
+  LIMITS,
+  quotaPeriod,
+  type JobStatus,
+  type ScreenshotMediaType,
+} from '@trackport/contracts';
 import {
   and,
   asc,
@@ -20,11 +27,22 @@ import {
 } from './adapters/youtube.adapter.js';
 import { BudgetService } from './budget.service.js';
 import { linkToVideos, playlistLine } from './playlist-source.js';
-import { DB } from './config.js';
+import { DB, REDIS } from './config.js';
 import { failures, JobFailure, QuotaExhausted } from './errors.js';
 import { JobEventsService } from './job-events.service.js';
 import { toJobTrack } from './job-view.js';
-import { TRACK_PARSER, type LlmCallRecord, type TrackParser } from './llm/track-parser.js';
+import {
+  IMAGE_PARSE_MODEL,
+  IMAGE_PROMPT_VERSION,
+  SCREENSHOT_PARSER,
+  type ScreenshotParser,
+} from './llm/screenshot-parser.js';
+import {
+  TRACK_PARSER,
+  type LlmCallRecord,
+  type ParsedTrack,
+  type TrackParser,
+} from './llm/track-parser.js';
 import { MatchingEngine, type MatchContext, type QuotaBudget } from './matching/matching-engine.js';
 import { YOUTUBE_QUOTA } from './matching/quota-budget.js';
 
@@ -39,6 +57,14 @@ interface PlaylistPayload {
   /** The playlist had more playable videos than a job takes; only the first ones were kept */
   truncated?: boolean;
 }
+
+/** source_payload of a screenshot job; `data` (base64) is dropped once the songs are saved */
+interface ScreenshotPayload {
+  images: { mediaType: ScreenshotMediaType; sha256: string; data?: string }[];
+}
+
+/** Same images, same songs: a month is long enough to cover re-uploads of a shared screenshot */
+const IMAGE_CACHE_TTL_S = 30 * 24 * 60 * 60;
 
 /** Pages of 50 read at most: deleted and private entries are skipped, so read a little more */
 const MAX_PLAYLIST_PAGES = 3;
@@ -64,6 +90,8 @@ export class ConversionProcessor {
     @Inject(JobEventsService) private readonly events: JobEventsService,
     @Inject(YOUTUBE_CLIENT) private readonly youtube: YouTubeClient | null,
     @Inject(YOUTUBE_QUOTA) private readonly quota: QuotaBudget,
+    @Inject(SCREENSHOT_PARSER) private readonly screenshots: ScreenshotParser | null,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   async process(jobId: string): Promise<void> {
@@ -87,18 +115,24 @@ export class ConversionProcessor {
     if (existing.length > 0) return; // parsed by an earlier attempt
 
     await this.setStatus(job.id, 'parsing');
-    if (!this.parser) throw failures.parserNotConfigured();
-    if (!isAdmin && (await this.budget.isExhausted())) throw failures.budgetExhausted();
-
-    const videos = job.sourceType === 'youtube_playlist' ? await this.readPlaylist(job) : null;
-    const text = videos
-      ? videos.map(playlistLine).join('\n')
-      : (job.sourcePayload as { text: string }).text;
-    const { tracks, call } = await this.parser.parseText(text);
-    // Record the spend before anything else can fail: the call has been billed either way
-    await this.recordClaudeCall(job, 'parse_text', call);
+    let tracks: ParsedTrack[];
+    let sourceIds: (string | null)[] = [];
+    if (job.sourceType === 'screenshot') {
+      tracks = await this.parseScreenshots(job, isAdmin);
+    } else {
+      if (!this.parser) throw failures.parserNotConfigured();
+      if (!isAdmin && (await this.budget.isExhausted())) throw failures.budgetExhausted();
+      const videos = job.sourceType === 'youtube_playlist' ? await this.readPlaylist(job) : null;
+      const text = videos
+        ? videos.map(playlistLine).join('\n')
+        : (job.sourcePayload as { text: string }).text;
+      const parsed = await this.parser.parseText(text);
+      // Record the spend before anything else can fail: the call has been billed either way
+      await this.recordClaudeCall(job, 'parse_text', parsed.call);
+      tracks = parsed.tracks;
+      if (videos) sourceIds = linkToVideos(tracks, videos);
+    }
     if (tracks.length === 0) throw failures.noTracks();
-    const sourceIds = videos ? linkToVideos(tracks, videos) : [];
 
     const rows = await this.db
       .insert(jobTracks)
@@ -122,6 +156,49 @@ export class ConversionProcessor {
       type: 'tracks',
       tracks: rows.sort((a, b) => a.position - b.position).map((r) => toJobTrack(r, null)),
     });
+    if (job.sourceType === 'screenshot') {
+      // The songs are saved; keep only the hashes, not the user's images
+      const { images } = job.sourcePayload as ScreenshotPayload;
+      await this.db
+        .update(conversionJobs)
+        .set({ sourcePayload: { images: images.map(({ data: _data, ...rest }) => rest) } })
+        .where(eq(conversionJobs.id, job.id));
+    }
+  }
+
+  /**
+   * Sonnet reads the screenshots, unless the exact same images were read before: the cache key
+   * is the SHA-256 of every image in order (spec: screenshots get an exact cache, never a
+   * semantic one; two different images must never share an answer).
+   */
+  private async parseScreenshots(job: JobRow, isAdmin: boolean): Promise<ParsedTrack[]> {
+    const { images } = job.sourcePayload as ScreenshotPayload;
+    const key = `icache:${IMAGE_PROMPT_VERSION}:${createHash('sha256')
+      .update(images.map((i) => i.sha256).join(','))
+      .digest('hex')}`;
+    const cached = await this.redis.get(key);
+    if (cached) {
+      await this.recordClaudeCall(job, 'parse_image', {
+        model: IMAGE_PARSE_MODEL,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        latencyMs: 0,
+        cacheLayer: 'exact_image',
+      });
+      return JSON.parse(cached) as ParsedTrack[];
+    }
+
+    if (!this.screenshots) throw failures.parserNotConfigured();
+    if (!isAdmin && (await this.budget.isExhausted())) throw failures.budgetExhausted();
+    if (images.some((i) => !i.data)) throw failures.imagesGone();
+    const { tracks, call } = await this.screenshots.parseImages(
+      images.map((i) => ({ mediaType: i.mediaType, data: i.data! })),
+    );
+    await this.recordClaudeCall(job, 'parse_image', call);
+    if (tracks.length > 0)
+      await this.redis.set(key, JSON.stringify(tracks), 'EX', IMAGE_CACHE_TTL_S);
+    return tracks;
   }
 
   /**
@@ -286,7 +363,7 @@ export class ConversionProcessor {
 
   private async recordClaudeCall(
     job: JobRow,
-    purpose: 'parse_text' | 'judge',
+    purpose: 'parse_text' | 'parse_image' | 'judge',
     call: LlmCallRecord,
   ): Promise<void> {
     await this.db.insert(llmCalls).values({
@@ -298,6 +375,7 @@ export class ConversionProcessor {
       outputTokens: call.outputTokens,
       costUsd: call.costUsd.toFixed(6),
       latencyMs: call.latencyMs,
+      cacheLayer: call.cacheLayer ?? 'none',
     });
     await this.budget.add(call.costUsd);
   }

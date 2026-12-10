@@ -312,7 +312,9 @@ export function JobProgress({
               ? '沒有曲目'
               : job.sourceType === 'youtube_playlist'
                 ? '正在讀取 YouTube 播放清單…'
-                : '正在解析貼上的內容…'}
+                : job.sourceType === 'screenshot'
+                  ? '正在讀取截圖…'
+                  : '正在解析貼上的內容…'}
           {connection === 'reconnecting' && !finished && (
             <span className="text-muted">（連線中…）</span>
           )}

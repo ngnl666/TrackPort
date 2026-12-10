@@ -7,9 +7,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import {
+  LIMITS,
   parsePlaylistLink,
   quotaPeriod,
+  type ScreenshotMediaType,
   type ApiErrorBody,
   type CreateJobRequest,
   type CreateJobResponse,
@@ -35,9 +38,39 @@ type JobRow = typeof conversionJobs.$inferSelect;
 
 const apiError = (status: HttpStatus, body: ApiErrorBody) => new HttpException(body, status);
 
-/** What the worker reads back: the text, or the playlist id it will list */
+/** File signatures: the declared type must match the bytes, whatever the browser claimed */
+const SIGNATURES: Record<ScreenshotMediaType, (b: Buffer) => boolean> = {
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': (b) => b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
+  'image/webp': (b) =>
+    b.subarray(0, 4).toString('latin1') === 'RIFF' &&
+    b.subarray(8, 12).toString('latin1') === 'WEBP',
+};
+
+/**
+ * What the worker reads back: the text, the playlist id it will list, or the screenshots with
+ * their SHA-256 (the exact-match cache key). The worker drops the image bytes once parsed.
+ */
 function sourcePayload(body: CreateJobRequest) {
   if (body.sourceType === 'text') return { text: body.text };
+  if (body.sourceType === 'screenshot') {
+    return {
+      images: body.images.map((image, i) => {
+        const bytes = Buffer.from(image.data, 'base64');
+        if (bytes.length > LIMITS.maxScreenshotBytes || !SIGNATURES[image.mediaType](bytes)) {
+          throw apiError(HttpStatus.BAD_REQUEST, {
+            code: 'invalid_screenshot',
+            message: `第 ${i + 1} 張圖片無法讀取，請改用 PNG 或 JPEG 截圖`,
+          });
+        }
+        return {
+          mediaType: image.mediaType,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+          data: image.data,
+        };
+      }),
+    };
+  }
   const link = parsePlaylistLink(body.url);
   // CreateJobRequest only accepts listable playlist links
   if (!link || !('playlistId' in link)) throw new Error('unreachable: invalid playlist link');
@@ -84,6 +117,8 @@ export class JobsService {
       });
     }
 
+    // Validated before charging: a screenshot that is not an image never costs a slot
+    const payload = sourcePayload(body);
     let job: JobRow;
     try {
       job = await this.db.transaction(async (tx) => {
@@ -100,7 +135,7 @@ export class JobsService {
           .values({
             userId,
             sourceType: body.sourceType,
-            sourcePayload: sourcePayload(body),
+            sourcePayload: payload,
             targetPlatform: body.targetPlatform,
             idempotencyKey,
           })

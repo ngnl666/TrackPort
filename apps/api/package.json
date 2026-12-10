@@ -19,6 +19,7 @@
     "@trackport/db": "workspace:*",
     "@trackport/worker": "workspace:*",
     "cookie-parser": "^1.4.7",
+    "express": "5.3.0",
     "ioredis": "^6.1.0",
     "jose": "^6.2.18",
     "nestjs-pino": "^5.3.2",

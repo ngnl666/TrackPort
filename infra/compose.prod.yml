@@ -23,7 +23,9 @@ services:
     environment:
       NODE_ENV: production
       MIGRATE_ON_BOOT: 'true'
-      NODE_OPTIONS: --max-old-space-size=640
+      # The embedding model (~250 MB) lives outside the V8 heap: heap cap + model must stay
+      # under mem_limit. Measured peak 503 MiB with the model loaded (ADR-0008)
+      NODE_OPTIONS: --max-old-space-size=512
     mem_limit: 900m
     restart: unless-stopped
 

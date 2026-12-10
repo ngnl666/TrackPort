@@ -72,6 +72,14 @@ export const EnvSchema = z.object({
   /** Daily YouTube budget: search.list calls (its own cap is ~100) and total units (10,000) */
   YOUTUBE_SEARCHES_PER_DAY: z.coerce.number().int().positive().default(95),
   YOUTUBE_UNITS_PER_DAY: z.coerce.number().int().positive().default(10_000),
+
+  /**
+   * Semantic cache in front of Claude's match arbitration (local embedding model + Redis vector
+   * index). off: every unsure match asks Claude, and the ~250 MB model is never loaded
+   */
+  SEMANTIC_CACHE: z.enum(['on', 'off']).default('on'),
+  /** Where the embedding model is stored; the Docker image bakes it into /app/models */
+  MODEL_CACHE_DIR: z.string().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

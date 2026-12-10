@@ -49,6 +49,8 @@ export const failures = {
       cause,
     ),
   emptyPlaylist: () => new JobFailure('empty_playlist', '這個播放清單裡沒有可以播放的影片', false),
+  /** A retried screenshot job whose images were already dropped; should not happen */
+  imagesGone: () => new JobFailure('images_gone', '截圖已不在伺服器上，請重新上傳', true),
   refused: () => new JobFailure('parse_refused', 'AI 無法處理這段內容', false),
   /** Bad key, no credit, no permission: an operator has to fix it, retrying cannot */
   claudeUnavailable: (cause: unknown) =>

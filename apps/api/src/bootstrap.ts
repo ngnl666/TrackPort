@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import { json, type NextFunction, type Request, type Response } from 'express';
 import { Logger } from 'nestjs-pino';
 import type { Env } from './config/env.js';
 
@@ -9,6 +10,13 @@ export function configureApp(app: NestExpressApplication, env: Env): void {
   // Production runs behind Caddy; trust one proxy hop for req.protocol / req.ip
   app.set('trust proxy', 1);
   app.use(cookieParser());
+  // Screenshots make POST /jobs up to ~5.2 MB of JSON (3 x 1.3 MB, base64); every other route keeps Nest's 100 KB
+  // limit. Named so Nest still registers its own global JSON parser (it skips one called
+  // jsonParser), which then leaves the already-parsed /jobs body alone
+  const jobsJson = json({ limit: '8mb' });
+  app.use('/jobs', function jobsJsonParser(req: Request, res: Response, next: NextFunction) {
+    jobsJson(req, res, next);
+  });
   app.enableCors({ origin: env.WEB_PUBLIC_URL, credentials: true });
   app.enableShutdownHooks();
 }

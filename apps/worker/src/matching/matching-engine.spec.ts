@@ -11,6 +11,7 @@ import {
   type QuotaBudget,
 } from './matching-engine.js';
 import { aliasKey } from './normalize.js';
+import type { JudgeCache } from './semantic-cache.service.js';
 import { THRESHOLDS } from './score.js';
 
 /** The mapping table in memory: alias -> canonical, canonical -> video, mbid -> canonical */
@@ -72,6 +73,7 @@ function setup(opts: {
   quotaOk?: boolean;
   musicbrainz?: MusicBrainzClient | null;
   arbiter?: Arbiter | null;
+  judgeCache?: JudgeCache | null;
 }) {
   const youtube: YouTubeClient = {
     search: vi.fn().mockResolvedValue(opts.results ?? [official, cover]),
@@ -91,6 +93,7 @@ function setup(opts: {
     arbiter: opts.arbiter ?? null,
     quota,
     searchCache: null,
+    judgeCache: opts.judgeCache ?? null,
     warn: () => {},
   });
   const ctx: MatchContext = { mayUseClaude: async () => true, recordClaudeCall: vi.fn() };
@@ -255,6 +258,67 @@ describe('MatchingEngine', () => {
       expect(result).toMatchObject({ status: 'needs_review', selected: 0, decidedBy: null });
       expect(mappings.videos.size).toBe(0); // an undecided guess is never written back
     }
+  });
+
+  describe('semantic cache in front of Claude', () => {
+    const vague: VideoResult[] = [
+      { videoId: 'a', title: '晴天 好聽', channel: 'x' },
+      { videoId: 'b', title: '晴天 歌曲', channel: 'y' },
+    ];
+    const claudeSays = (confidence: number) => ({
+      choose: vi.fn().mockResolvedValue({
+        index: 1,
+        confidence,
+        call: { model: 'm', inputTokens: 100, outputTokens: 10, costUsd: 0.001, latencyMs: 1 },
+      }),
+    });
+    const fakeCache = (find: JudgeCache['find']): JudgeCache => ({
+      find: vi.fn(find),
+      save: vi.fn().mockResolvedValue(undefined),
+      release: vi.fn().mockResolvedValue(undefined),
+    });
+
+    it('answers from the cache without calling Claude, recording a free semantic hit', async () => {
+      const arbiter = claudeSays(0.9);
+      const judgeCache = fakeCache(async () => ({ index: 1, confidence: 0.85, distance: 0.03 }));
+      const { engine, ctx } = setup({ results: vague, arbiter, judgeCache });
+      // Even with the Claude budget spent: a cached verdict costs nothing
+      const result = await engine.match(song, { ...ctx, mayUseClaude: async () => false });
+
+      expect(arbiter.choose).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ status: 'matched', decidedBy: 'llm' });
+      expect(result.candidates[result.selected!]!.videoId).toBe('b');
+      expect(ctx.recordClaudeCall).toHaveBeenCalledWith(
+        expect.objectContaining({ costUsd: 0, inputTokens: 0, cacheLayer: 'semantic' }),
+      );
+    });
+
+    it('asks Claude on a miss and keeps only confident verdicts, releasing the lock', async () => {
+      for (const [confidence, saved] of [
+        [0.9, true],
+        [0.5, false],
+      ] as const) {
+        const arbiter = claudeSays(confidence);
+        const judgeCache = fakeCache(async () => null);
+        const { engine, ctx } = setup({ results: vague, arbiter, judgeCache });
+        await engine.match(song, ctx);
+        expect(arbiter.choose).toHaveBeenCalledOnce();
+        expect(judgeCache.save).toHaveBeenCalledTimes(saved ? 1 : 0);
+        expect(judgeCache.release).toHaveBeenCalledOnce();
+      }
+    });
+
+    it('asks Claude as before when the cache itself fails', async () => {
+      const arbiter = claudeSays(0.9);
+      const judgeCache = fakeCache(async () => {
+        throw new Error('embedding model not loaded');
+      });
+      const { engine, ctx } = setup({ results: vague, arbiter, judgeCache });
+      const result = await engine.match(song, ctx);
+      expect(arbiter.choose).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ status: 'matched', decidedBy: 'llm' });
+      expect(judgeCache.save).not.toHaveBeenCalled();
+    });
   });
 
   it('stops before searching when the daily YouTube budget is spent', async () => {

@@ -155,7 +155,9 @@ window.ARCH = {
       files: ['apps/worker/src/matching/embedding.service.ts'],
       notes: [
         'Anthropic 沒有 embedding 模型，所以在 Worker 進程裡本機跑一個支援中文的量化模型：免費、沒有網路延遲。',
-        '把正規化後的「歌名 + 歌手」轉成向量，給 semantic cache 找「寫法不同但其實是同一首」的歌。',
+        '把「歌手 + 歌名」轉成向量，給 semantic cache 找「寫法不同但其實是同一首」的請求（周杰伦 → 周杰倫、Accusefive → 告五人）。',
+        '實測：只看向量分不出「同歌手的另一首歌」（七里香和稻香的距離 0.048，比很多正確的寫法還近），所以命中後一定再做精確檢查；見 docs/scache-curve.svg。',
+        'Docker image 在建置時就下載好模型（/app/models，130 MB），正式環境不會在執行時下載；Worker 啟動時在背景載入並先跑一次向量。',
         '之後要換成 Voyage AI 只需改這一個 service。',
       ],
     },
@@ -236,7 +238,8 @@ window.ARCH = {
         'apps/worker/src/matching/rate-limiter.ts',
       ],
       notes: [
-        'Redis 8 內建的向量索引（HNSW）存歌名向量，就是 semantic cache：相似度超過門檻才採用，門檻要用評測集校正以免誤命中。',
+        'Redis 8 內建的向量索引（HNSW，`idx:scache`）存 Claude 仲裁的判斷，就是 semantic cache：只用在比對仲裁，不用在文字解析（一張歌單只呼叫一次，快取省不了什麼）。',
+        '門檻 0.08 由評測集的曲線決定：只看向量時 0.08 會有 24% 的命中是錯的；加上精確檢查後在 0.11 以內誤命中都是 0。另抽 5% 命中存進 `scache:audit`，離線請 Claude 重判估算誤命中率。',
         '同一張截圖的 hash 也快取解析結果（`exact_image`），重複上傳不再呼叫 Claude。',
         '配額預算器的計數器也在這裡。所有快取 key 一律帶 TTL；佇列資料則不能被淘汰。',
       ],
@@ -643,7 +646,7 @@ window.ARCH = {
         { edge: 'queue-worker', note: 'Worker 取出 parse 工作，任務狀態改為 `parsing`。' },
         {
           edge: 'worker-cache',
-          note: '截圖先算 hash 查快取；同一張圖解析過就直接用結果，不呼叫 Claude。',
+          note: '截圖先用所有圖片的 SHA-256 查精確快取（30 天）；同樣的截圖解析過就直接用結果，不呼叫 Claude，`llm_calls` 記 `cache_layer = exact_image`。截圖不用語意快取：兩張不同的圖絕不能共用答案。',
         },
         {
           edge: 'worker-yt',
@@ -651,7 +654,7 @@ window.ARCH = {
         },
         {
           edge: 'worker-claude',
-          note: '文字或截圖交給 Claude，用 tool use 強制輸出 `{ raw, artist, artist_aliases, title, version, confidence }` 陣列，再用 Zod 驗證；不合格就重試。`artist_aliases` 是歌手的其他名字（金泰亨 → V），只用來在影片標題裡認出歌手。token 用量記到 `llm_calls`。',
+          note: '文字交給 Haiku，用 tool use 強制輸出 `{ raw, artist, artist_aliases, title, version, confidence }` 陣列；截圖交給 Sonnet 5.5（最多 3 張，瀏覽器先縮到長邊 2576 px 的 JPEG），因為 Sonnet 5.5 不接受強制 tool，改用 structured outputs 輸出同樣的 JSON，連續捲動的截圖重疊的歌只算一次。兩者都用 Zod 驗證；不合格就重試；解析完立刻刪掉圖片，只留 hash。`artist_aliases` 是歌手的其他名字（金泰亨 → V），只用來在影片標題裡認出歌手。token 用量記到 `llm_calls`。',
         },
         { edge: 'worker-pgUsers', note: '寫入 `job_tracks`，狀態改為 `matching`。' },
         { edge: 'worker-stream', note: '發出「解析完成，共 N 首」事件。' },
@@ -664,14 +667,9 @@ window.ARCH = {
       summary: '每首歌先用最便宜的方法，解決不了才往下一層。',
       steps: [
         { edge: 'worker-pgMap', note: '第 1 層：查曲目對應表。命中就結束，不花任何配額和 token。' },
-        { edge: 'worker-embed', note: '第 2 層：本機把「歌名 + 歌手」轉成向量。' },
-        {
-          edge: 'worker-cache',
-          note: '用向量在 Redis 找相似的已知曲目（semantic cache），相似度超過門檻才採用。',
-        },
         {
           edge: 'worker-mb',
-          note: '第 3 層：MusicBrainz 取標準 recording ID 與 ISRC，所有 worker 共用 Redis 限速器，每秒最多 1 次。查不到或服務掛了就跳過，不讓任務失敗。',
+          note: '第 2 層：MusicBrainz 取標準 recording ID 與 ISRC，所有 worker 共用 Redis 限速器，每秒最多 1 次。查不到或服務掛了就跳過，不讓任務失敗。',
         },
         {
           edge: 'worker-pgMap',
@@ -683,9 +681,20 @@ window.ARCH = {
         },
         {
           edge: 'worker-yt',
-          note: '第 4 層：YouTube 搜尋取前 5 筆，再用 `videos.list`（1 單位）補上影片長度後評分。搜尋前先在 Redis 扣配額預算，不夠就改成 delayed job 排到配額重置後；搜尋結果依查詢字串快取 7 天（空結果 1 天）；原歌名搜不到時，改用羅馬拼音或英文歌名再搜一次。',
+          note: '第 3 層：YouTube 搜尋取前 5 筆，再用 `videos.list`（1 單位）補上影片長度後評分。搜尋前先在 Redis 扣配額預算，不夠就改成 delayed job 排到配額重置後；搜尋結果依查詢字串快取 7 天（空結果 1 天）；原歌名搜不到時，改用羅馬拼音或英文歌名再搜一次。',
         },
-        { edge: 'worker-claude', note: '第 5 層：評分低於信心門檻的候選才交給 Claude 仲裁。' },
+        {
+          edge: 'worker-embed',
+          note: '第 4 層：規則評分不夠確定時，先在本機把「歌手 + 歌名」轉成向量（multilingual-e5-small，384 維）。',
+        },
+        {
+          edge: 'worker-cache',
+          note: 'Semantic cache：在 Redis 向量索引找 Claude 以前對「同一首歌、別的寫法」給過的判斷。TAG 精確過濾 prompt 版本、版本（live / remix）和候選影片 ID（只會把「A 是對的」用在 A 身上），cosine 距離 ≤ 0.08，再用規則確認快取的影片標題包含這次的歌名、快取的歌名也出現在這次的歌名或別名裡。命中就不呼叫 Claude，`llm_calls` 記一筆 `cache_layer = semantic`、0 元。',
+        },
+        {
+          edge: 'worker-claude',
+          note: '第 5 層：快取沒命中才交給 Claude 仲裁；信心 ≥ 0.7 的判斷寫回 semantic cache（7 天）。同一時間的相同請求用 SET NX 鎖住，只有一個會真的呼叫 Claude。',
+        },
         {
           edge: 'worker-pgUsers',
           note: '存下候選與分數；仍然不確定的曲目標成待確認，任務進入 `reviewing`，由使用者在確認頁選擇。',

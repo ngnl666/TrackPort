@@ -71,6 +71,32 @@ export {
   TrackReviewService,
   type Reviewer,
 } from './review/track-review.service.js';
-export { decide, scoreCandidate, THRESHOLDS } from './matching/score.js';
+export { confirmsCachedVideo, decide, scoreCandidate, THRESHOLDS } from './matching/score.js';
 export { PipelineModule } from './pipeline.module.js';
 export { WorkerModule } from './worker.module.js';
+export {
+  cosineDistance,
+  EMBEDDER,
+  EMBEDDING_DIM,
+  EMBEDDING_MODEL,
+  LocalEmbedder,
+  songText,
+  type Embedder,
+} from './matching/embedding.service.js';
+export {
+  AUDIT_KEY,
+  JUDGE_PROMPT_VERSION,
+  RedisJudgeCache,
+  SCACHE_MAX_DISTANCE,
+  type CachedVerdict,
+  type JudgeCache,
+  type JudgeCacheOptions,
+} from './matching/semantic-cache.service.js';
+export {
+  ClaudeScreenshotParser,
+  IMAGE_PARSE_MODEL,
+  IMAGE_PROMPT_VERSION,
+  SCREENSHOT_PARSER,
+  type ScreenshotImage,
+  type ScreenshotParser,
+} from './llm/screenshot-parser.js';

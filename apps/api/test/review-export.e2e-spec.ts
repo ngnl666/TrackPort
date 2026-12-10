@@ -60,6 +60,8 @@ const env = loadEnv({
   API_PUBLIC_URL: 'http://localhost:4000',
   WEB_PUBLIC_URL: 'http://localhost:3000',
   SESSION_SECRET: 'e2e-session-secret-that-is-long-enough',
+  // The real embedding model is tested on its own (semantic-cache.e2e-spec.ts)
+  SEMANTIC_CACHE: 'off',
   QUEUE_PREFIX: 'e2e',
   // Only so the token store exists; nothing here talks to Google
   GOOGLE_CLIENT_ID: 'e2e-client',

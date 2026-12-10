@@ -18,6 +18,7 @@
 | 12  | 評測顯示新引擎比舊做法還差             | 評測方法   | 標註品質、錨定效應、用數據調門檻               |
 | 13  | 一個帳號的人工確認會改掉所有人的答案   | 資料完整性 | 共用快取污染、投票門檻、個人優先               |
 | 14  | 匯出中斷後重試，可能重複建清單或加歌   | 可靠性     | 冪等、找回遺失的回應、先列再加、AES-GCM AAD    |
+| 15  | Semantic cache 會把七里香當成稻香      | 快取正確性 | 門檻曲線、難分辨負例、TAG 過濾、命中後再驗證   |
 
 ---
 
@@ -322,8 +323,34 @@
 
 ---
 
+## 15. Semantic cache 會把七里香當成稻香
+
+**情境**：規格要在 Claude 仲裁前放 semantic cache：把「歌手 歌名」轉成向量，距離 ≤ 0.08 就直接用舊答案。上線前要用測試集畫「門檻 vs. 命中率／誤命中率」曲線。
+
+**任務**：決定門檻，確認快取不會把 A 歌的答案給 B 歌。
+
+**行動**：
+
+- 測試集不只用「同一首歌的不同寫法」（124 個，從評測集的標註來：周杰伦、Jay Chou、Light Years Away），還加了 48 首**難分辨的負例**：同歌手的其他歌、同名不同歌手（Adele 和 Lionel Richie 的 Hello）。只測正例的話，曲線會好看但沒有意義。
+- 第一次跑就發現問題：「周杰倫 七里香」和「周杰倫 稻香」的距離 0.048，比「鄧紫棋 Light Years Away」和「鄧紫棋 光年之外」（0.046）還近。規格的 0.08 會讓 24% 的命中拿到別首歌的答案；只看向量，零誤命中的門檻只到 0.04，命中率 22.6%。
+- 換模型（e5-base、MiniLM）、換文字格式都一樣：embedding 只看出「都是周杰倫的歌」。
+- 改成「語意找候選、精確做決定」：TAG 精確過濾 prompt 版本、版本、候選影片 ID；向量命中後再用規則確認快取的影片標題包含這次的歌名，而且快取當時的歌名也出現在這次的歌名或別名裡（擋「bad guy (with Justin Bieber)」用在「bad guy」）。
+- 剩下的兩個「誤命中」查下去，是測試資料本身的問題：評測集把「All Too Well」標成 10 分鐘版的合法寫法，負例檔又把它當成另一首歌。這種同一個字串屬於兩首歌的請求，任何快取都不可能對，所以從曲線裡排除並註明。
+
+**結果**：加上精確檢查後，0.11 以內誤命中都是 0；採用 0.08，命中率 34%（沒有別名）到 60%（有別名）。實測第二位使用者用別的寫法貼同一批歌，仲裁 token 少 22%、0 次誤命中。但對應表和 MusicBrainz 已經接住大部分「寫法不同」的情況，所以 semantic cache 每張歌單只省約 $0.0001。
+
+**學到的事**：向量相似度回答的是「這兩段文字像不像」，不是「這兩個請求要的是不是同一個東西」。快取的正確性要靠負例量出來；能精確比的欄位（ID、版本）就不要交給語意比。也要誠實面對「這一層省得不多」的結果。
+
+相關：[ADR-0008](adr/0008-semantic-cache-and-screenshots.md)、[`semantic-cache.service.ts`](../apps/worker/src/matching/semantic-cache.service.ts)、[`scache-curve.ts`](../apps/worker/scripts/scache-curve.ts)、[曲線](scache-curve.svg)
+
+---
+
 ## 其他設定類問題（簡述）
 
 - **Google OAuth `redirect_uri_mismatch`**：程式送出的回呼網址必須和 Google Console 登記的一字不差（含 http／https、結尾斜線）。
 - **Vercel 找不到 repository**：Vercel 的 GitHub App 沒有這個 repo 的存取權，到 GitHub 的 Installed Apps 授權即可。
 - **`pnpm dev` 啟動失敗**：根目錄 `.env` 不存在時，Node 的 `--env-file` 會直接結束。
+- **embedding 模型在 Alpine 跑不起來**：onnxruntime-node 需要 glibc，Docker image 改用 `node:24-slim`。
+- **Sonnet 5.5 回 400**：它不接受強制指定 tool（`tool_choice: tool`），截圖解析改用 structured outputs。
+- **ioredis 6 的 `FT.SEARCH` 回傳格式不同**：預設用 RESP3，結果是 `results` / `extra_attributes` 的鍵值對，不是 RESP2 的平面陣列；解析兩種都接受。
+- **截圖上傳的大小上限有三層**：Next.js server action 預設 1 MB、Vercel 函式 4.5 MB、Nest 的 JSON 預設 100 KB。瀏覽器先縮圖到每張 1.3 MB 以內，API 只放寬 `/jobs`。

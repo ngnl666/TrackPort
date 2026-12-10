@@ -8,6 +8,9 @@ allowBuilds:
   esbuild: true
   # Optional native msgpack speed-up for BullMQ; the pure-JS fallback is fine
   msgpackr-extract: false
+  # CPU binaries ship inside the package; its postinstall only fetches CUDA files we don't use
+  onnxruntime-node: false
+  protobufjs: false
 
 minimumReleaseAgeExclude:
   - postgres@4.2.0

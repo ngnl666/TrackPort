@@ -18,10 +18,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "eval": "node --env-file-if-exists=../../.env scripts/eval.ts",
-    "eval:label": "node --env-file-if-exists=../../.env scripts/label.ts"
+    "eval:label": "node --env-file-if-exists=../../.env scripts/label.ts",
+    "scache:curve": "node scripts/scache-curve.ts",
+    "scache:audit": "node --env-file-if-exists=../../.env scripts/scache-audit.ts",
+    "scache:cost": "node --env-file-if-exists=../../.env scripts/scache-cost.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
+    "@huggingface/transformers": "4.3.2",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@trackport/contracts": "workspace:*",

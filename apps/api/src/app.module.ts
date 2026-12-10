@@ -51,6 +51,8 @@ export class AppModule {
           googleClientId: env.GOOGLE_CLIENT_ID,
           googleClientSecret: env.GOOGLE_CLIENT_SECRET,
           tokenEncryptionKey: env.TOKEN_ENCRYPTION_KEY,
+          semanticCache: env.SEMANTIC_CACHE === 'on',
+          modelCacheDir: env.MODEL_CACHE_DIR,
         }),
         HealthModule,
         ...(servesApi ? [AuthModule, MeModule, EventsModule, JobsModule] : []),
