@@ -348,6 +348,31 @@ describe('Jobs (e2e)', () => {
     expect(searches).toBe(before);
   });
 
+  it('reports jobs, cache hits, quota, budget and latency on /metrics', async () => {
+    const res = await http().get('/metrics').expect(200);
+    expect(res.headers['content-type']).toMatch(/^text\/plain/);
+    const value = (line: string) =>
+      Number(
+        res.text
+          .split('\n')
+          .find((l) => l.startsWith(line))
+          ?.split(' ')
+          .at(-1) ?? NaN,
+      );
+    // The two jobs above finished; the second answered both found songs from the mapping table
+    expect(value('trackport_jobs_finished_total{status="done"}')).toBeGreaterThanOrEqual(2);
+    expect(
+      value('trackport_cache_lookups_total{layer="mapping",result="hit"}'),
+    ).toBeGreaterThanOrEqual(2);
+    expect(res.text).toMatch(/^trackport_youtube_quota_used\{kind="units"\} \d+/m);
+    expect(res.text).toMatch(/^trackport_claude_budget_usd 1$/m);
+    expect(res.text).toMatch(/^trackport_queue_jobs\{queue="conversion",state="waiting"\} \d+/m);
+    expect(res.text).toMatch(
+      /^trackport_http_request_seconds_count\{method="POST",route="\/jobs",status="202"\} [1-9]/m,
+    );
+    expect(res.text).toMatch(/^trackport_process_resident_memory_bytes \d+/m);
+  });
+
   it('leaves an unclear match for review and settles the job as reviewing', async () => {
     const res = await post(`Someone - vague song ${RUN}`).expect(202);
     const job = await waitForEnd(res.body.jobId);

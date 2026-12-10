@@ -89,6 +89,45 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
+  # Pushes /metrics to Grafana Cloud (infra/config.alloy). Always on in production; locally
+  # only with --profile alloy and the GRAFANA_CLOUD_* variables in ../.env
+  alloy:
+    image: grafana/alloy:v1.12.0
+    profiles: ['alloy']
+    command: ['run', '/etc/alloy/config.alloy', '--storage.path=/var/lib/alloy/data']
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+    env_file:
+      - path: ../.env
+        required: false
+    depends_on:
+      backend: { condition: service_healthy }
+
+  # Local only: Prometheus + Grafana with the dashboard preloaded, scraping the backend that
+  # runs on the host (pnpm dev). http://localhost:3300, no login
+  #   docker compose -f infra/compose.yml --profile observability up -d prometheus grafana
+  prometheus:
+    image: prom/prometheus:v3.7.0
+    profiles: ['observability']
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ['9090:9090']
+    extra_hosts: ['host.docker.internal:host-gateway']
+
+  grafana:
+    image: grafana/grafana:12.2.0
+    profiles: ['observability']
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/trackport.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ['3300:3000']
+    depends_on: [prometheus]
+
 volumes:
   pgdata:
   redisdata:

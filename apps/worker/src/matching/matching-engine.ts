@@ -76,6 +76,8 @@ export interface MatchingDeps {
   searchCache: SearchCache | null;
   /** Semantic cache in front of Claude's arbitration; null when turned off */
   judgeCache?: JudgeCache | null;
+  /** Reports each cache lookup, for the hit-rate metrics */
+  onCache?: (layer: 'mapping' | 'search' | 'semantic', hit: boolean) => void;
   warn: (message: string, extra: Record<string, unknown>) => void;
 }
 
@@ -98,6 +100,12 @@ export class MatchingEngine {
   constructor(private readonly deps: MatchingDeps) {}
 
   async match(track: TrackInput, ctx: MatchContext): Promise<MatchResult> {
+    const result = await this.matchUncounted(track, ctx);
+    this.deps.onCache?.('mapping', result.source === 'mapping');
+    return result;
+  }
+
+  private async matchUncounted(track: TrackInput, ctx: MatchContext): Promise<MatchResult> {
     const key = aliasKey(track.artist, track.title);
 
     // 1. Exact key straight after parsing
@@ -335,6 +343,7 @@ export class MatchingEngine {
   /** One search.list call, charged to the budget first; results cached per exact query */
   private async search(query: string): Promise<VideoResult[]> {
     const cached = await this.deps.searchCache?.get(query);
+    if (this.deps.searchCache) this.deps.onCache?.('search', !!cached);
     if (cached) return cached;
     if (!(await this.deps.quota.charge({ searches: 1, units: 100 }))) {
       throw new QuotaExhausted('youtube');
@@ -369,6 +378,7 @@ export class MatchingEngine {
       const started = Date.now();
       try {
         const hit = await cache.find(query, candidates);
+        this.deps.onCache?.('semantic', !!hit);
         if (hit) {
           await ctx.recordClaudeCall({
             model: JUDGE_MODEL,

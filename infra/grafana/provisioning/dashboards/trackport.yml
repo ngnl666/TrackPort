@@ -1,0 +1,8 @@
+# Loads infra/grafana/dashboards/*.json into the local Grafana; import the same file into
+# Grafana Cloud (Dashboards -> New -> Import) and pick its Prometheus data source
+apiVersion: 1
+providers:
+  - name: trackport
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

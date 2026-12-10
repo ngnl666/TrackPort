@@ -81,6 +81,16 @@ docker compose -f infra/compose.yml --profile backup run --rm backup check   # �
 | `pnpm db:studio`                       | 用 Drizzle Studio 瀏覽本機資料庫（`https://local.drizzle.studio`）           |
 | `pnpm --filter @trackport/worker eval` | 跑評測集，見 [`eval/README.md`](eval/README.md)                              |
 
+可觀測性（第 7 週）：後端在 `GET /metrics` 輸出 Prometheus 指標（快取命中、外部 API、配額、Claude 花費、佇列、延遲）。本機看儀表板：
+
+```bash
+docker compose -f infra/compose.yml --profile observability up -d prometheus grafana
+# http://localhost:3300 免登入，首頁就是 TrackPort 儀表板；它抓 pnpm dev 的 :4000
+docker compose -f infra/compose.yml --profile observability down
+```
+
+設計見 [ADR-0010](docs/adr/0010-observability.md)。
+
 ## API
 
 | 方法與路徑                                      | 說明                                                                                                  |
@@ -109,6 +119,27 @@ docker compose -f infra/compose.yml --profile backup run --rm backup check   # �
 
 ## 實測數字
 
+### 規格要求的 4 個數字
+
+50 首華語、英文、日文、韓文混合的人工標註歌單（[`eval/`](eval/README.md)），本機實測：
+
+| 項目                            | 數字                                              | 怎麼量                                                                                                                          |
+| ------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 自動比對正確率                  | **94%**（47/50）；直接取 YouTube 第一筆是 78%     | `eval`，比對引擎最後確定的影片和人工標註一致才算對，留給人工確認的不算                                                          |
+| Semantic cache 命中率與誤命中率 | 門檻 0.08：命中率 34–60%，誤命中 0                | 124 個不同寫法的請求、100 個難分辨的負例（同歌手的其他歌、同名不同歌手）；只看向量時同一門檻有 24% 的命中是錯的。`scache:curve` |
+| 每張歌單的 Claude 成本          | **$0.0049**（解析 1 次、仲裁 21 次）              | `eval` 結果檔的 `claude.costUsd`；Haiku 5.5                                                                                     |
+| 每張歌單的 YouTube 配額         | 第一次 **5,554 單位**（搜尋 55 次）；第二次 **0** | `eval --twice`：同一批歌用同一份對應表再轉一次                                                                                  |
+
+### 成功標準
+
+| 成功標準                                         | 實測                                                                                                                                                                                                                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 50 首混合歌單，自動比對正確率 ≥ 90%              | **94%**，0 首留給人工確認（[ADR-0005](docs/adr/0005-matching-cascade-and-quota.md)、[challenges 第 18 項](docs/challenges.md)）                                                                                                                                  |
+| 同一首歌第二次轉換不再呼叫 YouTube 搜尋與 Claude | 50 首第二次轉換：搜尋 **0** 次、Claude **0** 次（`eval --twice`）；人工確認過的歌再轉也是 0。e2e 測試另外驗證同一份歌單再轉一次時 `search.list` 為 0                                                                                                             |
+| 任何外部 API 失敗都能重試，任務不會卡死          | e2e 測試：Claude 連續失敗 → 重試 3 次後標成失敗並退還次數；YouTube 配額用完 → 任務排到太平洋時間午夜後自動繼續、不算失敗；匯出中斷後重試不重複建清單或加歌；Spotify 429 → 所有 Spotify 工作依 `Retry-After` 暫停。儀表板的「失敗的轉換」「佇列裡的工作」持續觀察 |
+
+### 其他數字
+
 第 5 週，本機實測（正式環境要等 AWS 恢復後在 t3.small 上重量）：
 
 | 項目                         | 數字                                   | 怎麼量                                                                                          |
@@ -123,6 +154,14 @@ docker compose -f infra/compose.yml --profile backup run --rm backup check   # �
 
 Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢查（候選影片、版本、歌名），原因與數據見 [ADR-0008](docs/adr/0008-semantic-cache-and-screenshots.md)。Spotify 匯出的設計（匯出時才對歌、授權狀態放 Redis、匯出狀態依平台分表）見 [ADR-0009](docs/adr/0009-spotify-export.md)。
 
+## Demo 前檢查
+
+1. **重新授權測試帳號**：OAuth 同意畫面還在 Testing 時，Google 的 refresh token 7 天後失效。demo 前一天用每個測試帳號登入，在任務頁按「連結 YouTube 帳號」重新授權；Spotify 確認任務頁仍顯示已連結。
+2. **配額**：YouTube 搜尋每天約 100 次，太平洋時間午夜（台北下午 4 點）重置。demo 用的歌單先轉一次，讓對應表命中，現場就不花配額；儀表板的「YouTube 搜尋（今天）」確認還有餘裕。
+3. **Claude 預算**：儀表板的「Claude 預算（今天）」確認沒有接近上限；必要時暫時調高 `CLAUDE_DAILY_BUDGET_USD`。
+4. **示範帳號的次數**：每人每月 10 次，需要時用管理者帳號或調高 `users.job_quota`。
+5. **健康檢查**：`https://api.<domain>/health` 回 200；儀表板沒有失敗的轉換、佇列沒有卡住的工作。
+
 ## 第 1 週上線清單
 
 驗收：正式網域登入成功；`api.` 的 SSE ping 推得到瀏覽器；Spotify 驗證結果寫成 ADR。
@@ -135,6 +174,8 @@ Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢�
    - `api.<domain>` 的 A 記錄指向 EC2 的 Elastic IP。
 4. **SSM Parameter Store**（`/trackport/prod/` 底下，秘密用 SecureString）：
    `API_DOMAIN`、`API_PUBLIC_URL`、`WEB_PUBLIC_URL`、`COOKIE_DOMAIN`、`SESSION_SECRET`、`ANTHROPIC_API_KEY`、`YOUTUBE_API_KEY`、`POSTGRES_PASSWORD`、`DATABASE_URL`（host 用 `postgres`）、`REDIS_URL`（`redis://redis:6379`）、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`ADMIN_GOOGLE_SUBS`、`TOKEN_ENCRYPTION_KEY`、`MUSICBRAINZ_CONTACT`。
+   - 第 6 週起：`SPOTIFY_CLIENT_ID`、`SPOTIFY_REDIRECT_URI`、`SPOTIFY_ALLOWED_SUBS`。
+   - 第 7 週起（Grafana Cloud 免費方案 → Connections → Prometheus → 取得 remote write 網址與帳號，建立有 `metrics:write` 權限的 token）：`GRAFANA_CLOUD_PROMETHEUS_URL`、`GRAFANA_CLOUD_PROMETHEUS_USER`、`GRAFANA_CLOUD_API_KEY`。在 Grafana Cloud 匯入 `infra/grafana/dashboards/trackport.json`，資料來源選該 Prometheus。
 5. **GitHub**：建立 `production` environment，設 secrets `EC2_HOST`、`EC2_SSH_KEY`；推到 `main` 後 CI 綠燈會自動部署。
 6. **Vercel**：匯入 repo，Root Directory 設 `apps/web`，環境變數 `NEXT_PUBLIC_API_URL=https://api.<domain>`，網域綁 `app.<domain>`。
 7. **驗收**：在 `https://app.<domain>` 登入 → 首頁顯示「本月剩 10 次」→ `/ping` 收到 30 則事件。

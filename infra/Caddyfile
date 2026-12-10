@@ -2,5 +2,7 @@
 # reverse_proxy flushes text/event-stream responses immediately, so SSE needs no extra config.
 # encode (compression) is deliberately off so the compressor cannot buffer SSE.
 {$API_DOMAIN} {
+	# Metrics stay inside the Docker network: Grafana Alloy scrapes backend:4000/metrics directly
+	respond /metrics 404
 	reverse_proxy backend:4000
 }

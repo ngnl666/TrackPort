@@ -26,6 +26,7 @@ import {
   type PlaylistClientFactory,
 } from '../adapters/youtube-playlists.js';
 import { DB } from '../config.js';
+import { METRICS, type Metrics } from '../metrics.js';
 import { failures, JobFailure, QuotaExhausted } from '../errors.js';
 import { JobEventsService } from '../job-events.service.js';
 import type { QuotaBudget } from '../matching/matching-engine.js';
@@ -99,6 +100,7 @@ export class ExportProcessor {
     @Inject(SPOTIFY_CLIENTS) private readonly spotify: SpotifyClientFactory | null,
     @Inject(ARBITER) private readonly arbiter: Arbiter | null,
     @Inject(BudgetService) private readonly budget: BudgetService,
+    @Inject(METRICS) private readonly metrics: Metrics | null,
   ) {
     this.spotifyResolver = new SpotifyResolver(db);
   }
@@ -146,6 +148,7 @@ export class ExportProcessor {
       .set({ status: 'done' })
       .where(and(eq(conversionJobs.id, job.id), eq(conversionJobs.status, 'exporting')));
     await this.publish(job.id, data.target, 'done', progress, url);
+    this.metrics?.exportsFinished.inc({ platform: data.target, outcome: 'done' });
     await this.events.publish(job.id, { type: 'status', status: 'done', error: null });
   }
 
@@ -170,6 +173,7 @@ export class ExportProcessor {
       'export failed',
     );
     if (!job) return;
+    this.metrics?.exportsFinished.inc({ platform: target, outcome: 'failed' });
     const saved = await this.saveExport(jobId, target, { error: message });
     await this.events.publish(jobId, {
       type: 'export',

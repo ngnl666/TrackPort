@@ -39,6 +39,11 @@ export class ConversionQueue implements OnApplicationShutdown {
     );
   }
 
+  /** Job counts by state, for the queue gauge in /metrics */
+  async counts(): Promise<Record<string, number>> {
+    return this.queue.getJobCounts('waiting', 'active', 'delayed', 'failed');
+  }
+
   async onApplicationShutdown(): Promise<void> {
     await this.queue.close();
   }

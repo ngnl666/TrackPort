@@ -12,6 +12,7 @@ window.ARCH = {
     '比對從最便宜的方法開始，解決不了才往下一層；確定的結果寫回對應表，用得越多越便宜。',
     '頁面請求走 Next.js 的 BFF；登入、上傳、SSE 由瀏覽器直連 `api.`，不經過 Vercel。',
     '秘密只存在 SSM Parameter Store，git 與 GitHub 都碰不到。',
+    '每個外部呼叫、快取命中、配額與花費都有指標，儀表板直接回答成功標準有沒有達到。',
   ],
 
   zones: [
@@ -87,6 +88,7 @@ window.ARCH = {
       notes: [
         '`api.` 的唯一入口：自動申請、續期 Let’s Encrypt 憑證，轉給 `backend:4000`。',
         '串流回應不緩衝，SSE 不用額外設定。安全群組只開 22、80、443。',
+        '`/metrics` 一律回 404：指標只給 Docker 內網的 Alloy 抓，不對外公開。',
         '記憶體上限 64 MB。',
       ],
     },
@@ -111,6 +113,7 @@ window.ARCH = {
         'apps/api/src/auth/google-oauth.service.ts',
         'apps/api/src/auth/spotify-oauth.service.ts',
         'apps/worker/src/review/track-review.service.ts',
+        'apps/api/src/metrics/metrics.controller.ts',
       ],
       notes: [
         '「收件」的那一半：驗證身分、檢查額度、寫入任務、丟進佇列，然後立刻回應。不呼叫任何慢的外部 API（登入時的 Google token 交換除外）。',
@@ -121,6 +124,7 @@ window.ARCH = {
         '連結 Spotify：PKCE、不需要 client secret。Spotify 不接受 `localhost` 的 redirect URI，本機的 callback 在 `127.0.0.1`，瀏覽器在那裡沒有 TrackPort 的 cookie；所以流程狀態放在 Redis，callback 換完 token 後轉回 API 自己的網域，只有開始這個流程的 session 能領走 token。',
         '截圖：檢查解碼後的大小與檔案簽名（PNG／JPEG／WebP），不符就 400，且在扣次數之前；算好 SHA-256 一起存進任務。只有 `/jobs` 的 JSON 上限放寬到 8 MB，其他路由維持 100 KB。',
         '開機時自動跑 Drizzle migration（`MIGRATE_ON_BOOT`）。',
+        '`GET /metrics`：Prometheus 格式的指標，API 和 Worker 在同一個進程，共用同一份。每個路由的延遲以路由樣板（`/jobs/:id`）記錄；SSE、`/health`、`/metrics` 不計。',
       ],
     },
     {
@@ -140,6 +144,7 @@ window.ARCH = {
         'apps/worker/src/adapters/youtube-playlists.ts',
         'apps/worker/src/oauth/google-tokens.ts',
         'apps/worker/src/budget.service.ts',
+        'apps/worker/src/metrics.ts',
       ],
       notes: [
         '「做事」的那一半：所有慢的、會失敗的、要花錢的工作。任務依序經過 `queued → parsing → matching → reviewing → exporting → done`。',
@@ -147,6 +152,7 @@ window.ARCH = {
         '因為我們這邊的原因失敗（預算用完、外部服務故障）時退還額度，`quota_refunded` 確保只退一次。',
         '兩個佇列：`conversion`（解析與比對）和 `export`（寫入播放清單），共用同一套重試與「配額用完就排到隔天」的處理。',
         '外部服務各寫一個 adapter，核心流程不動；新增平台只要再寫一個 adapter。',
+        '所有外部呼叫都走注入的 fetch，在這一層計數與計時（服務 × 2xx／4xx／429／5xx／error）；比對引擎回報每層快取的命中，任務與匯出結束時各記一筆。新的 adapter 不必另外加指標。',
         '和 API 共用 900 MB 的容器記憶體（含 embedding 模型）。本機 Docker 實測峰值 503 MiB（開機載入模型時），閒置 389 MiB；模型約 250 MB 在 V8 heap 之外，所以 `--max-old-space-size` 設 512。',
       ],
     },
@@ -164,6 +170,20 @@ window.ARCH = {
         '實測：只看向量分不出「同歌手的另一首歌」（七里香和稻香的距離 0.048，比很多正確的寫法還近），所以命中後一定再做精確檢查；見 docs/scache-curve.svg。',
         'Docker image 在建置時就下載好模型（/app/models，130 MB），正式環境不會在執行時下載；Worker 啟動時在背景載入並先跑一次向量。',
         '之後要換成 Voyage AI 只需改這一個 service。',
+      ],
+    },
+    {
+      id: 'alloy',
+      zone: 'ec2',
+      label: 'Grafana Alloy',
+      sub: '抓指標 · 推到雲端',
+      x: 1160,
+      y: 410,
+      files: ['infra/config.alloy', 'infra/compose.prod.yml', 'docs/adr/0010-observability.md'],
+      notes: [
+        '每 30 秒從 Docker 內網抓 `backend:4000/metrics`，用 remote_write 推到 Grafana Cloud。EC2 不存任何時序資料，也不開 Grafana 的連接埠。',
+        '記憶體上限 100 MB。Grafana Cloud 的網址、帳號與 token（`GRAFANA_CLOUD_*`）和其他秘密一樣，部署時從 SSM 寫進 `.env`。',
+        '配額、Claude 花費和佇列長度是被抓取時才去 Redis 讀的，所以重啟不會歸零；讀取失敗只記一筆錯誤，其他指標照常送出。',
       ],
     },
     {
@@ -264,7 +284,7 @@ window.ARCH = {
         'scripts/deploy-remote.sh',
       ],
       notes: [
-        '五個容器的記憶體上限：Postgres 256 MB、Redis 128 MB、backend 900 MB、Caddy 64 MB、backup 64 MB；另有 2 GB swap 當緩衝。',
+        '六個容器的記憶體上限：Postgres 256 MB、Redis 128 MB、backend 900 MB、Caddy 64 MB、backup 64 MB、Alloy 100 MB，系統約剩 450 MB；另有 2 GB swap 當緩衝。',
         '`backup` 容器用和資料庫同版本的 `postgres:17-alpine`，crond 每天跑一次 `pg_dump`，先檢查備份讀得出來（`pg_restore --list`）才保留。',
         '`deploy-remote.sh` 從 SSM 重新產生 `.env`、拉新 image、`compose up --wait`，health check 通過才算部署成功。',
       ],
@@ -398,6 +418,24 @@ window.ARCH = {
         '每首歌產生一個能在任何串流平台打開的連結。不需要使用者授權，所有人都能用。',
         '直接組短網址 `https://song.link/y/<YouTube 影片 ID>`，不呼叫 API（公開 API 已改成需要金鑰），也就沒有速率限制。',
         'CSV 匯出由 API 直接從 DB 產生，不經過外部服務。',
+      ],
+    },
+    {
+      id: 'grafana',
+      zone: 'ext',
+      label: 'Grafana Cloud',
+      sub: 'Prometheus · 儀表板',
+      x: 1430,
+      y: 815,
+      files: [
+        'infra/grafana/dashboards/trackport.json',
+        'infra/prometheus.yml',
+        'docs/adr/0010-observability.md',
+      ],
+      notes: [
+        '免費方案的 Prometheus 與 Grafana。標籤都是固定的小集合（路由用樣板、不放任務 ID），遠低於免費方案的 series 上限。',
+        '儀表板是 repo 裡的 JSON，15 個面板：完成與失敗的轉換、各層快取命中率（成功標準 2）、YouTube 配額與 Claude 預算、外部 API 呼叫與 429／5xx（成功標準 3）、延遲、佇列、記憶體。',
+        '本機用 `docker compose --profile observability` 開同一份儀表板（Prometheus + Grafana，`localhost:3300`）。',
       ],
     },
     {
@@ -574,6 +612,26 @@ window.ARCH = {
         [1265, 710],
       ],
     },
+    {
+      id: 'alloy-api',
+      from: 'alloy',
+      to: 'api',
+      label: '抓 /metrics',
+      via: [
+        [1240, 400],
+        [1240, 190],
+      ],
+    },
+    {
+      id: 'alloy-grafana',
+      from: 'alloy',
+      to: 'grafana',
+      label: 'remote_write',
+      via: [
+        [1245, 420],
+        [1245, 815],
+      ],
+    },
     { id: 'repo-ci', from: 'repo', to: 'ci', label: 'push' },
     { id: 'repo-vercel', from: 'repo', to: 'vercelBuild', label: 'push' },
     { id: 'vercel-web', from: 'vercelBuild', to: 'web', label: '部署' },
@@ -731,6 +789,10 @@ window.ARCH = {
           note: '第 5 層：快取沒命中才交給 Claude 仲裁；信心 ≥ 0.7 的判斷寫回 semantic cache（7 天）。同一時間的相同請求用 SET NX 鎖住，只有一個會真的呼叫 Claude。',
         },
         {
+          edge: 'worker-yt',
+          note: '規則和 Claude 都沒把握時，同樣的查詢加上 `official` 再搜一次（同樣先扣配額），新的候選併入後由規則與 Claude 重新決定。官方影片常被現場版、直拍擠出前 5 筆；只有原本要留給使用者的歌才多花這一次。50 首評測集因此從 88% 到 94%（不算一筆標註修正是 92%），多花 5 次搜尋。',
+        },
+        {
           edge: 'worker-pgUsers',
           note: '存下候選與分數；仍然不確定的曲目標成待確認，任務進入 `reviewing`，由使用者在確認頁選擇。',
         },
@@ -833,6 +895,33 @@ window.ARCH = {
         {
           edge: 'worker-stream',
           note: '每加一首推一次進度；完成後狀態回到 `done` 並附上清單網址。失敗時也回到 `done`（歌曲結果都還在），錯誤記在 `playlist_exports.error`，可以再按一次。每個平台各有一筆 `playlist_exports`，同一個任務可以同時有 YouTube 和 Spotify 清單。',
+        },
+      ],
+    },
+    {
+      id: 'observe',
+      name: '監控',
+      summary: '後端自己計數，Alloy 每 30 秒抓一次推到 Grafana Cloud；EC2 不存時序資料。',
+      steps: [
+        {
+          edge: 'worker-yt',
+          note: '每個外部呼叫（YouTube、Claude、MusicBrainz、Spotify、Google）都走注入的 fetch，在那一層依服務與結果（2xx、4xx、429、5xx、error）計數並記錄延遲。429 和 5xx 的曲線往上、失敗的轉換卻沒動，就是重試在發揮作用（成功標準 3）。',
+        },
+        {
+          edge: 'worker-pgMap',
+          note: '每首歌比對完回報對應表命中或未命中；搜尋快取、semantic cache、截圖精確快取也各自回報。對應表命中率就是「第二次轉換不再花搜尋與 Claude」的比例（成功標準 2）。',
+        },
+        {
+          edge: 'alloy-api',
+          note: '每 30 秒從 Docker 內網抓 `backend:4000/metrics`。抓取當下才去 Redis 讀今天的 YouTube 配額、Claude 花費和佇列長度，重啟不會歸零；已知的計數先從 0 開始，重啟後的第一批任務也算得到。',
+        },
+        {
+          edge: 'alloy-grafana',
+          note: 'remote_write 推到 Grafana Cloud 的 Prometheus。儀表板（repo 裡的 JSON）顯示完成與失敗的轉換、各層快取命中率、配額與預算、外部 API、延遲、佇列與記憶體。',
+        },
+        {
+          edge: 'browser-caddy',
+          note: '從外面打 `api./metrics` 會被 Caddy 直接回 404，指標只在 Docker 內網看得到。',
         },
       ],
     },

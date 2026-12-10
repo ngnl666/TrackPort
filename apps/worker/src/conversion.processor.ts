@@ -28,6 +28,7 @@ import {
 import { BudgetService } from './budget.service.js';
 import { linkToVideos, playlistLine } from './playlist-source.js';
 import { DB, REDIS } from './config.js';
+import { METRICS, type Metrics } from './metrics.js';
 import { failures, JobFailure, QuotaExhausted } from './errors.js';
 import { JobEventsService } from './job-events.service.js';
 import { toJobTrack } from './job-view.js';
@@ -92,6 +93,7 @@ export class ConversionProcessor {
     @Inject(YOUTUBE_QUOTA) private readonly quota: QuotaBudget,
     @Inject(SCREENSHOT_PARSER) private readonly screenshots: ScreenshotParser | null,
     @Inject(REDIS) private readonly redis: Redis,
+    @Inject(METRICS) private readonly metrics: Metrics | null,
   ) {}
 
   async process(jobId: string): Promise<void> {
@@ -103,7 +105,10 @@ export class ConversionProcessor {
 
     await this.parse(job, isAdmin);
     const needsReview = await this.match(job, isAdmin, await this.sourceVideos(job.id));
-    await this.setStatus(job.id, needsReview ? 'reviewing' : 'done');
+    const status = needsReview ? 'reviewing' : 'done';
+    await this.setStatus(job.id, status);
+    this.metrics?.jobsFinished.inc({ status });
+    this.metrics?.jobSeconds.observe({ status }, (Date.now() - job.createdAt.getTime()) / 1000);
   }
 
   private async parse(job: JobRow, isAdmin: boolean): Promise<void> {
@@ -177,6 +182,7 @@ export class ConversionProcessor {
       .update(images.map((i) => i.sha256).join(','))
       .digest('hex')}`;
     const cached = await this.redis.get(key);
+    this.metrics?.cache('exact_image', !!cached);
     if (cached) {
       await this.recordClaudeCall(job, 'parse_image', {
         model: IMAGE_PARSE_MODEL,
@@ -395,6 +401,13 @@ export class ConversionProcessor {
         .set({ status: 'failed', error: message })
         .where(eq(conversionJobs.id, jobId))
         .returning();
+      if (job) {
+        this.metrics?.jobsFinished.inc({ status: 'failed' });
+        this.metrics?.jobSeconds.observe(
+          { status: 'failed' },
+          (Date.now() - job.createdAt.getTime()) / 1000,
+        );
+      }
       if (!job || !refund) return false;
       // Conditional flip: of two concurrent fail() calls only one gets a row back
       const flipped = await tx

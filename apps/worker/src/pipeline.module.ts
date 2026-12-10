@@ -9,6 +9,7 @@ import { ConversionQueue } from './conversion-queue.js';
 import { ExportQueue } from './export/export-queue.js';
 import { createRecordingFetch, HTTP_FETCH } from './http/recording-fetch.js';
 import { JobEventsService } from './job-events.service.js';
+import { instrumentFetch, METRICS, Metrics } from './metrics.js';
 import { MAPPING_STORE, PgMappingStore, type MappingStore } from './matching/mapping-store.js';
 import { YOUTUBE_QUOTA, YouTubeQuotaBudget } from './matching/quota-budget.js';
 import { GOOGLE_TOKENS, GoogleTokenStore } from './oauth/google-tokens.js';
@@ -34,6 +35,7 @@ export class PipelineModule {
       MAPPING_STORE,
       GOOGLE_TOKENS,
       SPOTIFY_TOKENS,
+      METRICS,
       BudgetService,
       JobEventsService,
       ConversionQueue,
@@ -45,12 +47,40 @@ export class PipelineModule {
       providers: [
         { provide: WORKER_CONFIG, useValue: config },
         {
-          // One fetch for the read-only APIs: live, record or replay (see http/recording-fetch.ts)
+          provide: METRICS,
+          inject: [YOUTUBE_QUOTA, BudgetService, ConversionQueue, ExportQueue],
+          useFactory: (
+            quota: YouTubeQuotaBudget,
+            budget: BudgetService,
+            conversions: ConversionQueue,
+            exports: ExportQueue,
+          ) =>
+            new Metrics({
+              youtubeQuota: () => quota.usage(),
+              youtubeLimits: {
+                searchesPerDay: config.youtubeSearchesPerDay,
+                unitsPerDay: config.youtubeUnitsPerDay,
+              },
+              claudeSpentTodayUsd: () => budget.spentTodayUsd(),
+              claudeBudgetUsd: config.claudeDailyBudgetUsd,
+              queueCounts: async () => ({
+                conversion: await conversions.counts(),
+                export: await exports.counts(),
+              }),
+            }),
+        },
+        {
+          // One fetch for the read-only APIs: live, record or replay (see http/recording-fetch.ts),
+          // counted in /metrics
           provide: HTTP_FETCH,
-          useFactory: () =>
-            createRecordingFetch(
-              config.externalApiMode,
-              config.fixturesDir ?? fileURLToPath(new URL('../fixtures/http', import.meta.url)),
+          inject: [METRICS],
+          useFactory: (metrics: Metrics) =>
+            instrumentFetch(
+              createRecordingFetch(
+                config.externalApiMode,
+                config.fixturesDir ?? fileURLToPath(new URL('../fixtures/http', import.meta.url)),
+              ),
+              metrics,
             ),
         },
         {
@@ -76,25 +106,28 @@ export class PipelineModule {
         {
           // Null when export is not configured; the api then answers 503 instead of connecting
           provide: GOOGLE_TOKENS,
-          inject: [DB],
-          useFactory: (db: Database) =>
+          inject: [DB, METRICS],
+          useFactory: (db: Database, metrics: Metrics) =>
             config.tokenEncryptionKey && config.googleClientId && config.googleClientSecret
-              ? new GoogleTokenStore(db, new TokenCipher(config.tokenEncryptionKey), {
-                  clientId: config.googleClientId,
-                  clientSecret: config.googleClientSecret,
-                })
+              ? new GoogleTokenStore(
+                  db,
+                  new TokenCipher(config.tokenEncryptionKey),
+                  { clientId: config.googleClientId, clientSecret: config.googleClientSecret },
+                  instrumentFetch(fetch, metrics),
+                )
               : null,
         },
         {
           // Null unless both the encryption key and a Spotify app (client id) are set
           provide: SPOTIFY_TOKENS,
-          inject: [DB],
-          useFactory: (db: Database) =>
+          inject: [DB, METRICS],
+          useFactory: (db: Database, metrics: Metrics) =>
             config.tokenEncryptionKey && config.spotifyClientId
               ? new SpotifyTokenStore(
                   db,
                   new TokenCipher(config.tokenEncryptionKey),
                   config.spotifyClientId,
+                  instrumentFetch(fetch, metrics),
                 )
               : null,
         },

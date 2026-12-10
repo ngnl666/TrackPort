@@ -137,6 +137,9 @@ const unlimitedQuota = {
     return true;
   },
   async markExhausted() {},
+  async usage() {
+    return { searches: 0, units: 0 };
+  },
 };
 
 const playlists = new Map();

@@ -10,6 +10,7 @@ import { DbModule } from './infra/db.module.js';
 import { RedisModule } from './infra/redis.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { MeModule } from './me/me.module.js';
+import { MetricsModule } from './metrics/metrics.module.js';
 
 /**
  * APP_ROLE decides which modules this process loads:
@@ -56,6 +57,7 @@ export class AppModule {
           modelCacheDir: env.MODEL_CACHE_DIR,
         }),
         HealthModule,
+        MetricsModule,
         ...(servesApi ? [AuthModule, MeModule, EventsModule, JobsModule] : []),
         ...(runsWorker ? [WorkerModule] : []),
       ],

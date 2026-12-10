@@ -117,3 +117,12 @@ export {
   SpotifyTokenStore,
   type SpotifyGrant,
 } from './oauth/spotify-tokens.js';
+export {
+  instrumentFetch,
+  METRICS,
+  Metrics,
+  serviceOf,
+  type CacheLayer,
+  type ExternalService,
+  type MetricsSources,
+} from './metrics.js';

@@ -1,0 +1,24 @@
+// Grafana Alloy on the EC2 host (spec: Prometheus and Grafana on Grafana Cloud's free tier; the
+// host only runs Alloy, which pushes). Scrapes the backend inside the Docker network; /metrics is
+// not reachable from outside (Caddy answers 404). Credentials come from the environment (SSM):
+//   GRAFANA_CLOUD_PROMETHEUS_URL   e.g. https://prometheus-prod-xx.grafana.net/api/prom/push
+//   GRAFANA_CLOUD_PROMETHEUS_USER  the stack's Prometheus user id (a number)
+//   GRAFANA_CLOUD_API_KEY          an access policy token with metrics:write
+
+prometheus.scrape "trackport" {
+  targets         = [{"__address__" = "backend:4000", "service" = "trackport-backend"}]
+  metrics_path    = "/metrics"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROMETHEUS_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROMETHEUS_USER")
+      password = sys.env("GRAFANA_CLOUD_API_KEY")
+    }
+  }
+}

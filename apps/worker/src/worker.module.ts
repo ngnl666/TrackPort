@@ -24,6 +24,7 @@ import {
   type PlaylistClientFactory,
 } from './adapters/youtube-playlists.js';
 import { REDIS, WORKER_CONFIG, type WorkerConfig } from './config.js';
+import { instrumentFetch, METRICS, type Metrics } from './metrics.js';
 import { CONVERSION_QUEUE, type ConversionJobData } from './conversion-queue.js';
 import { ConversionProcessor } from './conversion.processor.js';
 import { JobFailure, QuotaExhausted } from './errors.js';
@@ -187,19 +188,29 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
       // Spotify as the user: catalog lookups and playlist writes. The real network, never
       // recorded or replayed, like the YouTube writes
       provide: SPOTIFY_CLIENTS,
-      inject: [SPOTIFY_TOKENS, REDIS],
-      useFactory: (tokens: SpotifyTokenStore | null, redis: Redis): SpotifyClientFactory | null => {
+      inject: [SPOTIFY_TOKENS, REDIS, METRICS],
+      useFactory: (
+        tokens: SpotifyTokenStore | null,
+        redis: Redis,
+        metrics: Metrics,
+      ): SpotifyClientFactory | null => {
         if (!tokens) return null;
         const pause = new SpotifyPause(redis);
-        return (userId) => new SpotifyApi(userId, tokens, pause);
+        const fetchFn = instrumentFetch(fetch, metrics);
+        return (userId) => new SpotifyApi(userId, tokens, pause, fetchFn);
       },
     },
     {
       // Writes use the user's own token and the real network (never recorded or replayed)
       provide: YOUTUBE_PLAYLISTS,
-      inject: [GOOGLE_TOKENS],
-      useFactory: (tokens: GoogleTokenStore | null): PlaylistClientFactory | null =>
-        tokens ? (userId) => new YouTubePlaylistApi(userId, tokens) : null,
+      inject: [GOOGLE_TOKENS, METRICS],
+      useFactory: (
+        tokens: GoogleTokenStore | null,
+        metrics: Metrics,
+      ): PlaylistClientFactory | null =>
+        tokens
+          ? (userId) => new YouTubePlaylistApi(userId, tokens, instrumentFetch(fetch, metrics))
+          : null,
     },
     {
       provide: EMBEDDER,
@@ -217,6 +228,7 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
         ARBITER,
         YOUTUBE_QUOTA,
         EMBEDDER,
+        METRICS,
       ],
       useFactory: (
         redis: Redis,
@@ -226,6 +238,7 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
         arbiter: Arbiter | null,
         quota: QuotaBudget,
         embedder: Embedder | null,
+        metrics: Metrics,
       ) => {
         const logger = new Logger('MatchingEngine');
         return new MatchingEngine({
@@ -236,6 +249,7 @@ class QueueWorkers implements OnApplicationBootstrap, OnApplicationShutdown {
           quota,
           searchCache: redisSearchCache(redis),
           judgeCache: embedder ? new RedisJudgeCache(redis, embedder) : null,
+          onCache: (layer, hit) => metrics.cache(layer, hit),
           warn: (message, extra) => logger.warn(extra, message),
         });
       },

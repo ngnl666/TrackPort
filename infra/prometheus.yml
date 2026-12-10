@@ -1,0 +1,14 @@
+# Local only (compose profile "observability"): Prometheus scraping the backend running on the
+# host, so the Grafana dashboard can be tried without a Grafana Cloud account. Production pushes
+# from Grafana Alloy instead (infra/config.alloy).
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: trackport
+    metrics_path: /metrics
+    static_configs:
+      # pnpm dev (4000) and the browser-test API (4100); whichever is running gets scraped
+      - targets: ['host.docker.internal:4000', 'host.docker.internal:4100']
+        labels:
+          service: trackport-backend

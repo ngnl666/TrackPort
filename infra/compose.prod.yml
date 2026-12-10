@@ -1,6 +1,7 @@
 # Production overrides: docker compose -f compose.yml -f compose.prod.yml up -d
 # Memory budget for the 2 GiB host (estimates; tune with docker stats after launch):
-#   PostgreSQL 256 MB, Redis 128 MB, Caddy 64 MB, backend 900 MB, backup 64 MB, ~550 MB for the OS
+#   PostgreSQL 256 MB, Redis 128 MB, Caddy 64 MB, backend 900 MB, backup 64 MB, Alloy 100 MB,
+#   ~450 MB for the OS
 services:
   postgres:
     ports: !reset []
@@ -37,6 +38,17 @@ services:
       - ./backup.sh:/backup.sh:ro
       - /opt/trackport/backups:/backups
     mem_limit: 64m
+    restart: unless-stopped
+
+  # Metrics to Grafana Cloud (spec: the host runs only Alloy; Prometheus and Grafana are hosted)
+  alloy:
+    profiles: !reset []
+    volumes: !override
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+    env_file: !override
+      - path: /opt/trackport/.env
+        required: true
+    mem_limit: 100m
     restart: unless-stopped
 
   caddy:

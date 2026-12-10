@@ -389,6 +389,38 @@
 
 ---
 
+## 18. 正確率卡在 88%：改 prompt 反而更差
+
+**情境**：第 7 週要讓 50 首評測集的比對正確率從 88% 到 ≥ 90%（成功標準 1）。剩下 6 首不對：4 首留給人工確認、2 首選錯。
+
+**任務**：在不多花太多 YouTube 配額的前提下提高正確率，並確定提升來自引擎本身，不是改標註改出來的。
+
+**行動**：
+
+- 逐首看 4 首待確認的歌：官方影片根本不在搜尋前 5 筆，被現場版、直拍和歌詞重新上傳擠掉了。規則和 Claude 再聰明，候選裡沒有正確答案就選不到。
+- 第一個嘗試是改 Claude 仲裁的 prompt，叫它「優先選官方 MV」。結果降到 86%：Daft Punk 那首，它選了粉絲頻道 `convar HUN` 標題寫著「(Official Video)」的重新上傳，放掉了真正的官方音源。標題是上傳者自己寫的，越強調「官方」兩個字，越容易被標題騙。整個改動退回，prompt 版本維持 `judge_v1`，semantic cache 的舊答案也不必作廢。
+- 改從候選下手：規則和 Claude 都沒把握時，同樣的查詢加上 `official` 再搜一次，新候選併入後重新決定。只有原本要人工確認的歌才多花這一次搜尋。
+- 評測腳本跟著修正：重搜的第一筆會讓「取第一筆」的 baseline 看起來變好（78% → 84%），所以重搜的候選加上標記、不算進 baseline。
+- 用 `fill` 模式只對新的查詢連網，並加上 `EVAL_MAX_LIVE_SEARCHES` 上限，整個過程只多花 4 次搜尋。
+- 標註只改了一筆，而且先和資料集的主人確認：〈bad guy〉原本標的是第三方上傳，加上 Billie Eilish 自己頻道的官方音源。〈怪美的〉維持只算 MV（系統選的是官方歌詞影片，照樣算錯）。
+
+**結果**：
+
+|                    | 第 3 週 | 第 7 週          |
+| ------------------ | ------- | ---------------- |
+| Baseline（第一筆） | 78%     | 78%              |
+| 比對引擎           | 88%     | **94%**（47/50） |
+| 留給人工確認       | 4 首    | 0 首             |
+| YouTube 搜尋       | 50 次   | 55 次            |
+
+拆開來看：重搜讓 4 首待確認的歌都有了答案，2 首對（宇多田光〈First Love〉、Mrs. GREEN APPLE〈ケセラセラ〉）、2 首選到另一支官方影片（〈小幸運〉電影公司頻道的 MV、〈Dynamite〉舞蹈版 MV）；〈bad guy〉的標註修正多算對 1 首。不算這筆標註修正，引擎是 92%，一樣達標。剩下 3 首錯誤都是「選到另一支官方影片」，對使用者來說仍是能聽的正確歌曲。同一批歌第二次轉換：YouTube 搜尋 0 次、Claude 0 次（成功標準 2，`eval --twice`）。
+
+**學到的事**：LLM 只能在給它的候選裡挑，候選不對時改 prompt 是在錯的地方用力，甚至會讓它更相信可以偽造的訊號（標題）。先問「正確答案在不在輸入裡」，再決定要改檢索還是改判斷。
+
+相關：[`matching-engine.ts`](../apps/worker/src/matching/matching-engine.ts)、[`eval.ts`](../apps/worker/scripts/eval.ts)、[ADR-0005](adr/0005-matching-cascade-and-quota.md)
+
+---
+
 ## 其他設定類問題（簡述）
 
 - **Google OAuth `redirect_uri_mismatch`**：程式送出的回呼網址必須和 Google Console 登記的一字不差（含 http／https、結尾斜線）。
@@ -397,4 +429,6 @@
 - **embedding 模型在 Alpine 跑不起來**：onnxruntime-node 需要 glibc，Docker image 改用 `node:24-slim`。
 - **Sonnet 5.5 回 400**：它不接受強制指定 tool（`tool_choice: tool`），截圖解析改用 structured outputs。
 - **ioredis 6 的 `FT.SEARCH` 回傳格式不同**：預設用 RESP3，結果是 `results` / `extra_attributes` 的鍵值對，不是 RESP2 的平面陣列；解析兩種都接受。
+- **Grafana 的完成數一開始是 0**：counter 第一次 `inc()` 才出現，Prometheus 的 `increase()` 沒有起點，重啟後的第一批任務永遠算不到。啟動時把已知的標籤組合先設成 0。
+- **一個指標讀取失敗讓整個 `/metrics` 回 500**：prom-client 同時序列化所有指標，`collect()` 拋錯就整頁失敗，而且錯誤計數會晚一次抓取才出現。改成先讀完 Redis 與佇列的數字（失敗只記一筆錯誤、保留上次的值），再序列化。
 - **截圖上傳的大小上限有三層**：Next.js server action 預設 1 MB、Vercel 函式 4.5 MB、Nest 的 JSON 預設 100 KB。瀏覽器先縮圖到每張 1.3 MB 以內，API 只放寬 `/jobs`。
