@@ -232,10 +232,19 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
                 ))}
               </AnimatePresence>
             </ul>
-            <p className="text-muted">
-              會用截圖建立任務。連續捲動的截圖可以一起上傳，重疊的歌只算一次。移除所有截圖，文字框就會回來
-              {text.trim() ? '，剛剛打的文字也還在' : ''}。
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+              <p className="text-subtle">連續捲動的截圖可一併上傳，重複曲目會自動合併</p>
+              {/* An action instead of an explanation: dropping the screenshots brings the text
+                  box back, with what was typed still in it */}
+              <button
+                type="button"
+                onClick={() => setShots([])}
+                disabled={busy}
+                className="font-bold text-muted underline-offset-4 transition hover:text-foreground hover:underline disabled:opacity-40"
+              >
+                {lines > 0 ? `改回文字（保留 ${lines} 行）` : '改用文字輸入'}
+              </button>
+            </div>
           </>
         )}
         {imageError && (
