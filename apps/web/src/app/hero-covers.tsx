@@ -6,7 +6,7 @@ import { motion } from 'motion/react';
 const COVERS = [
   { from: '#ff7a1a', to: '#5c1d00', rotate: -10, x: -64, y: 18, label: 'Lo-fi' },
   { from: '#e8115b', to: '#4a0a24', rotate: 6, x: 0, y: -6, label: 'Pop' },
-  { from: '#509bf5', to: '#14305c', rotate: 16, x: 62, y: 22, label: 'Indie' },
+  { from: '#1db954', to: '#0a3d1e', rotate: 16, x: 62, y: 22, label: 'Indie' },
 ];
 
 /** The hero's stack of covers: they fan out on load and drift a little */

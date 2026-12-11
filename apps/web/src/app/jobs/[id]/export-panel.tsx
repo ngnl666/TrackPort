@@ -8,6 +8,7 @@ import type {
   PlaylistPrivacy,
 } from '@trackport/contracts';
 import { useState, useTransition } from 'react';
+import { Select, type SelectOption } from '@/components/select';
 import { spotifyConnectUrl, youtubeConnectUrl } from '@/lib/api';
 
 export type ExportProgress = Extract<JobEvent, { type: 'export' }>;
@@ -19,7 +20,7 @@ interface Platform {
   unit: string;
   connectUrl: (jobId: string) => string;
   connectHint: string;
-  privacy: { value: PlaylistPrivacy; label: string }[];
+  privacy: SelectOption<PlaylistPrivacy>[];
   outcomes: Record<string, { text: string; ok: boolean }>;
   /** Left-out songs, as the progress line explains them */
   unavailable: (n: number) => string;
@@ -41,9 +42,9 @@ const PLATFORMS: Record<ExportTarget, Platform> = {
     connectHint:
       '匯出前需要授權 TrackPort 在你的 YouTube 帳號建立播放清單。登入時不會要求這個權限；OAuth 應用程式還在測試階段時，只有測試名單上的帳號能授權。',
     privacy: [
-      { value: 'private', label: '私人' },
-      { value: 'unlisted', label: '不公開（知道連結的人可看）' },
-      { value: 'public', label: '公開' },
+      { value: 'private', label: '私人', hint: '只有你看得到' },
+      { value: 'unlisted', label: '不公開', hint: '知道連結的人可以看' },
+      { value: 'public', label: '公開', hint: '任何人都搜尋得到' },
     ],
     outcomes: {
       connected: { text: '已連結 YouTube 帳號，可以匯出了。', ok: true },
@@ -69,8 +70,8 @@ const PLATFORMS: Record<ExportTarget, Platform> = {
       '匯出前需要授權 TrackPort 在你的 Spotify 帳號建立播放清單。Spotify 的個人開發者方案最多只能開放給 5 個帳號，所以只有授權名單上的帳號能用。',
     // Spotify has no "unlisted"
     privacy: [
-      { value: 'private', label: '私人' },
-      { value: 'public', label: '公開' },
+      { value: 'private', label: '私人', hint: '只有你看得到' },
+      { value: 'public', label: '公開', hint: '會顯示在你的 Spotify 個人檔案' },
     ],
     outcomes: {
       connected: { text: '已連結 Spotify 帳號，可以匯出了。', ok: true },
@@ -250,20 +251,18 @@ function PlatformExport({
                   className="rounded-md border border-transparent bg-surface-2 px-3 py-2 focus:border-foreground/40 focus:outline-none"
                 />
               </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-muted">隱私</span>
-                <select
+              <div className="flex flex-col gap-1">
+                <span className="text-muted" aria-hidden>
+                  隱私
+                </span>
+                <Select
+                  label="隱私"
                   value={privacy}
-                  onChange={(e) => setPrivacy(e.target.value as PlaylistPrivacy)}
-                  className="rounded-md border border-transparent bg-surface-2 px-3 py-2 focus:border-foreground/40 focus:outline-none"
-                >
-                  {p.privacy.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={p.privacy}
+                  onChange={setPrivacy}
+                  className="min-w-32"
+                />
+              </div>
             </div>
           )}
           <button
@@ -355,7 +354,9 @@ export function ExportPanel({
   const shared = { job, toReview, matched, progress, onExport };
   const showSpotify = connections.spotify.available || !!outcomes.spotify || !!job.exports.spotify;
   return (
-    <div className="grid gap-6 rounded-2xl bg-surface/80 p-5 text-sm ring-1 ring-white/5 backdrop-blur sm:grid-cols-2 sm:p-6">
+    // Raised above the cards below: the backdrop blur makes this box its own layer, so an
+    // open privacy menu would otherwise slip under them
+    <div className="relative z-20 grid gap-6 rounded-2xl bg-surface/80 p-5 text-sm ring-1 ring-white/5 backdrop-blur sm:grid-cols-2 sm:p-6">
       <PlatformExport
         {...shared}
         target="youtube"

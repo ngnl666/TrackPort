@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { Cover } from '@/components/cover';
 import { Logo } from '@/components/logo';
+import { PlayAllButton } from '@/components/play-button';
 import { togglePlayAll, useNowPlaying } from '@/lib/preview';
 import type { ExportProgress } from './export-panel';
 import { trackTitle } from './track-card';
@@ -131,7 +132,7 @@ function Collage({
         animate={exporting ? { scale: [1, 1.03, 1] } : { scale: 1 }}
         transition={exporting ? { duration: 1.4, repeat: Infinity } : undefined}
         className={`grid size-full overflow-hidden rounded-md shadow-2xl shadow-black/60 ${
-          covers.length === 4 ? 'grid-cols-2' : ''
+          covers.length === 4 ? 'grid-cols-2 grid-rows-2' : ''
         }`}
       >
         {covers.length === 0 ? (
@@ -151,6 +152,9 @@ function Collage({
                 rotate: 0,
               }}
               transition={{ type: 'spring', stiffness: 200, damping: 18, delay: i * 0.08 }}
+              // Each tile fills its quarter whatever the picture's shape (a 16:9 thumbnail
+              // would otherwise make its row shorter)
+              className="min-h-0 min-w-0 overflow-hidden"
             >
               <Cover
                 key={`${t.coverUrl}|${t.youtube?.videoId}`}
@@ -220,27 +224,11 @@ export function PlaylistHero({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.06 }}
-          whileTap={{ scale: 0.94 }}
+        <PlayAllButton
+          playing={queued}
           disabled={playable.length === 0}
           onClick={() => togglePlayAll(playable)}
-          aria-pressed={queued}
-          aria-label={queued ? '停止試聽' : '依序試聽清單裡的歌'}
-          className="grid size-14 place-items-center rounded-full bg-accent text-accent-ink shadow-xl shadow-black/40 transition-colors hover:bg-accent-hover disabled:opacity-40"
-        >
-          {queued ? (
-            <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
-              <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" />
-              <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" className="ml-1 size-6" aria-hidden>
-              <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
-            </svg>
-          )}
-        </motion.button>
+        />
         {actions}
       </div>
     </section>

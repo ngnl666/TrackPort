@@ -49,9 +49,16 @@ export class GoogleOAuthService {
     return this.asPromise;
   }
 
-  /** Builds the Google authorization URL and the state / nonce / PKCE verifier to keep in a cookie */
-  async beginLogin(): Promise<{ url: string; tx: OAuthTx }> {
-    return this.authorize(LOGIN_SCOPES, { purpose: 'login' }, { prompt: 'select_account' });
+  /**
+   * Builds the Google authorization URL and the state / nonce / PKCE verifier to keep in a
+   * cookie. returnTo: the web page to land on afterwards (a shared page signs in and comes back)
+   */
+  async beginLogin(returnTo = '/'): Promise<{ url: string; tx: OAuthTx }> {
+    return this.authorize(
+      LOGIN_SCOPES,
+      { purpose: 'login', returnTo },
+      { prompt: 'select_account' },
+    );
   }
 
   /**

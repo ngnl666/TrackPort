@@ -46,6 +46,7 @@ const isTyping = (el: EventTarget) =>
  */
 export function TrackDetail({
   track,
+  layoutId,
   index,
   total,
   candidates,
@@ -57,6 +58,8 @@ export function TrackDetail({
   onClose,
 }: {
   track: JobTrack;
+  /** The card it grew from; kept while moving between songs */
+  layoutId: string | undefined;
   index: number;
   total: number;
   candidates: ReviewCandidate[] | null;
@@ -130,7 +133,8 @@ export function TrackDetail({
       />
       <motion.div
         ref={panel}
-        layoutId={`card-${track.id}`}
+        layoutId={layoutId}
+        exit={layoutId ? undefined : { opacity: 0, scale: 0.97 }}
         role="dialog"
         aria-modal="true"
         aria-label={`第 ${index + 1} 首：${title}`}

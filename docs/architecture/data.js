@@ -35,7 +35,7 @@ window.ARCH = {
       x: 140,
       y: 140,
       w: 170,
-      files: ['apps/web/src/app/ping/ping-stream.tsx'],
+      files: ['apps/web/src/app/jobs/[id]/job-progress.tsx'],
       notes: [
         '畫面由 Vercel 上的 Next.js 產生；但登入、建立任務（含上傳截圖）、SSE 進度串流都由瀏覽器直接連 `api.`。',
         '`tp_session` cookie 設在上層網域，所以 `app.` 和 `api.` 都收得到；直連 `api.` 的請求一律帶 `credentials: include`。',
@@ -1028,6 +1028,10 @@ window.ARCH = {
         {
           edge: 'web-coverart',
           note: '`opengraph-image` 抓前 4 首的封面（沒有就用 YouTube 縮圖）拼成 1200×630 的預覽圖；中文標題用 Noto Sans TC，只下載圖上用到的字。',
+        },
+        {
+          edge: 'web-caddy',
+          note: '看的人按「建立我的播放清單」：server action 呼叫 `POST /share/:slug/copy`（沒登入就先登入，`returnTo` 帶回這一頁）。API 把這些歌和選好的影片複製成他自己的任務，狀態直接是 `done`，接著用一般的匯出流程放進他的 YouTube 或 Spotify。不重新解析或搜尋，所以不花 Claude、YouTube 配額，也不佔每月次數；同一個人重複按會回到同一份。另有「在 YouTube 直接播放」：YouTube 自己的 `watch_videos` 連結，不用登入就開成一份臨時清單。',
         },
       ],
     },

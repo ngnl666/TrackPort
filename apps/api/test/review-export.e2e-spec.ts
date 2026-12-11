@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
+  CopySharedResponse,
   CreateJobResponse,
   ExportResponse,
   JobEvent,
@@ -12,6 +13,7 @@ import {
   ReviewTrackResponse,
   SharedPlaylist,
   ShareResponse,
+  UsageResponse,
 } from '@trackport/contracts';
 import {
   and,
@@ -521,9 +523,28 @@ describe('Review and YouTube export (e2e)', () => {
     expect(playlist.tracks.map((t) => t.title)).toEqual([`third ${RUN}`, `first ${RUN}`]);
     expect(JSON.stringify(page.body)).not.toMatch(/review0@example\.com|userId/);
 
+    // A viewer copies it into a job of their own: the same songs and videos, ready to export,
+    // without a monthly slot; asking again returns the same copy
+    await http().post(`/share/${slug}/copy`).expect(401);
+    const usage = async () =>
+      UsageResponse.parse((await http().get('/me/usage').set('Cookie', cookies[1]!)).body).used;
+    const usedBefore = await usage();
+    const copy = () => http().post(`/share/${slug}/copy`).set('Cookie', cookies[1]!);
+    const { jobId } = CopySharedResponse.parse((await copy().expect(201)).body);
+    expect(CopySharedResponse.parse((await copy().expect(201)).body).jobId).toBe(jobId);
+    expect(await usage()).toBe(usedBefore);
+    const copied = await getJob(jobId, cookies[1]!);
+    expect(copied.status).toBe('done');
+    expect(copied.shareSlug).toBeNull();
+    expect(
+      copied.tracks.map((t) => [t.title, t.youtube?.videoId, t.status, t.included, t.order]),
+    ).toEqual(playlist.tracks.map((t, i) => [t.title, t.youtube?.videoId, 'matched', true, i]));
+    await http().get(`/jobs/${jobId}`).set('Cookie', cookies[0]!).expect(404);
+
     await http().delete(`/jobs/${orderedJobId}/share`).set('Cookie', cookies[0]!).expect(204);
     await http().get(`/share/${slug}`).expect(404);
     await http().get('/share/not-a-slug').expect(404);
+    await http().post(`/share/${slug}/copy`).set('Cookie', cookies[1]!).expect(404);
   });
 
   it('resumes SSE after the cursor of the snapshot, not from the start', async () => {

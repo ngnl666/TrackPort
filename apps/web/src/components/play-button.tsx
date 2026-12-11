@@ -89,6 +89,41 @@ export function PlayButton({
   );
 }
 
+/** The big play button under a playlist's title: plays every preview in turn, or stops */
+export function PlayAllButton({
+  playing,
+  disabled = false,
+  onClick,
+}: {
+  playing: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <motion.button
+      type="button"
+      whileHover={disabled ? undefined : { scale: 1.06 }}
+      whileTap={disabled ? undefined : { scale: 0.94 }}
+      disabled={disabled}
+      onClick={onClick}
+      aria-pressed={playing}
+      aria-label={playing ? '停止試聽' : '依序試聽清單裡的歌'}
+      className="grid size-16 shrink-0 place-items-center rounded-full bg-accent text-accent-ink shadow-xl shadow-black/40 transition-colors hover:bg-accent-hover disabled:opacity-40"
+    >
+      {playing ? (
+        <svg viewBox="0 0 24 24" className="size-8" aria-hidden>
+          <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" />
+          <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" className="ml-1 size-8" aria-hidden>
+          <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
+        </svg>
+      )}
+    </motion.button>
+  );
+}
+
 /** Three bouncing bars: this song is the one playing */
 export function Equalizer({ className = '' }: { className?: string }) {
   return (

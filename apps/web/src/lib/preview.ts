@@ -101,13 +101,19 @@ function next() {
   void start(following, true);
 }
 
+/** Store previews are mastered loud: play them well below full volume */
+const VOLUME = 0.35;
+
 /** A gentle fade-in, so a preview does not start with a jolt */
 function fadeIn(el: HTMLAudioElement) {
   const start = performance.now();
   el.volume = 0;
   const step = (now: number) => {
-    el.volume = Math.min(1, (now - start) / 600);
-    if (el.volume < 1) fade = requestAnimationFrame(step);
+    // A frame's timestamp can be a little earlier than `start`: clamp, or the volume goes
+    // negative, the setter throws and the preview stays silent
+    const t = Math.min(1, Math.max(0, (now - start) / 600));
+    el.volume = t * VOLUME;
+    if (t < 1) fade = requestAnimationFrame(step);
   };
   fade = requestAnimationFrame(step);
 }

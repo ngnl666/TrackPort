@@ -114,6 +114,17 @@ test('45 cards: the keyboard reaches every song, Space leaves one out, and the e
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(card(page, 45)).toBeFocused();
 
+  // Moving between songs inside the panel keeps it on screen, showing the new song
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '← 上一首' }).click();
+  const moved = page.getByRole('dialog', { name: /^第 44 首/ });
+  await expect(moved).toBeVisible();
+  await expect(moved).toHaveCSS('opacity', '1');
+  await expect(moved.getByRole('heading', { name: new RegExp(`song 43 ${run}`) })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(card(page, 44)).toBeFocused();
+
   await page.getByRole('button', { name: '建立 YouTube 播放清單（44 支影片）' }).click();
   // The link shows as soon as the playlist exists; "已匯出" once every song is in
   await expect(page.getByText('已匯出')).toBeVisible();
@@ -158,6 +169,7 @@ test('the playlist order is saved, and the shared page shows the ticked songs in
   await page.getByRole('button', { name: '分享' }).click();
   const notice = await page.getByRole('status').filter({ hasText: '已複製分享連結' }).textContent();
   const url = notice!.match(/https?:\/\/\S+/)![0];
+  const slug = url.split('/s/')[1]!;
 
   // The public page: no account needed, only the ticked songs, in playlist order
   const visitor = await page.context().browser()!.newPage();
@@ -169,12 +181,33 @@ test('the playlist order is saved, and the shared page shows the ticked songs in
   const image = await request.get(`${url}/opengraph-image`);
   expect(image.status()).toBe(200);
   expect(image.headers()['content-type']).toBe('image/png');
+  // Signed out: making it your own signs in first and comes back here; YouTube plays it as is
+  await expect(visitor.getByRole('link', { name: '登入並建立我的播放清單' })).toHaveAttribute(
+    'href',
+    `${API}/auth/google?returnTo=${encodeURIComponent(`/s/${slug}`)}`,
+  );
+  await expect(visitor.getByRole('link', { name: '在 YouTube 直接播放' })).toHaveAttribute(
+    'href',
+    /^https:\/\/www\.youtube\.com\/watch_videos\?video_ids=[\w-]+,[\w-]+$/,
+  );
   await visitor.close();
+
+  // Signed in: a copy of the two songs as a job of your own, ready to export
+  const own = await page.context().newPage();
+  await own.goto(url);
+  await own.getByRole('button', { name: '建立我的播放清單' }).click();
+  await expect(own).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
+  expect(own.url()).not.toContain(jobId);
+  await expect(cards(own)).toHaveCount(2);
+  await expect(card(own, 1)).toHaveAccessibleName(new RegExp(`two ${run}`));
+  await expect(
+    own.getByRole('button', { name: '建立 YouTube 播放清單（2 支影片）' }),
+  ).toBeVisible();
+  await own.close();
 
   // Turned off: the link stops working
   await page.getByRole('button', { name: '停止分享' }).click();
   await expect(page.getByText('已關閉分享連結')).toBeVisible();
-  const slug = url.split('/s/')[1]!;
   expect((await request.get(`${API}/share/${slug}`)).status()).toBe(404);
   const gone = await page.context().browser()!.newPage();
   await gone.goto(url);

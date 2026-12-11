@@ -30,9 +30,6 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
                 <Logo className="size-7" />
                 <span className="text-base">TrackPort</span>
               </Link>
-              <Link href="/ping" className="ml-auto text-muted transition hover:text-foreground">
-                連線測試
-              </Link>
             </nav>
           </header>
           <main className="relative flex-1">{children}</main>

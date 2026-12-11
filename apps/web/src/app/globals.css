@@ -55,6 +55,23 @@ body {
   font-family: var(--font-sans);
 }
 
+@layer base {
+  /* Tailwind 4 resets buttons to the arrow cursor: everything clickable gets the hand */
+  button:not(:disabled),
+  [role='button'],
+  [role='option'],
+  a[href],
+  summary,
+  select:not(:disabled),
+  label:has(input:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
 ::selection {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }

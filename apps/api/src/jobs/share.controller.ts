@@ -9,7 +9,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import type { SharedPlaylist, ShareResponse } from '@trackport/contracts';
+import type { CopySharedResponse, SharedPlaylist, ShareResponse } from '@trackport/contracts';
 import type { conversionJobs } from '@trackport/db';
 import { CurrentSession, SessionGuard } from '../auth/session.guard.js';
 import type { Session } from '../auth/session.service.js';
@@ -53,5 +53,15 @@ export class ShareController {
       });
     }
     return playlist;
+  }
+
+  /** A copy of the shared songs as the viewer's own job, to export to their accounts */
+  @Post(':slug/copy')
+  @UseGuards(SessionGuard)
+  copy(
+    @CurrentSession() session: Session,
+    @Param('slug') slug: string,
+  ): Promise<CopySharedResponse> {
+    return this.shares.copy(slug, session.userId);
   }
 }

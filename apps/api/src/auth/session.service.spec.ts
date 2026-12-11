@@ -38,6 +38,19 @@ describe('SessionService', () => {
       nonce: 'n',
       codeVerifier: 'v',
       purpose: 'login',
+      returnTo: '/',
+    });
+  });
+
+  it('brings a login back to the page it started from, never off the web app', async () => {
+    const sign = (returnTo: string) =>
+      svc.signOAuthTx({ state: 's', nonce: 'n', codeVerifier: 'v', purpose: 'login', returnTo });
+    await expect(svc.verifyOAuthTx(await sign('/s/AbC_12-xyZ90'))).resolves.toMatchObject({
+      purpose: 'login',
+      returnTo: '/s/AbC_12-xyZ90',
+    });
+    await expect(svc.verifyOAuthTx(await sign('//evil.com'))).resolves.toMatchObject({
+      returnTo: '/',
     });
   });
 

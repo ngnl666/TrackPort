@@ -65,7 +65,11 @@ export function TrackGrid({
 }) {
   const [active, setActive] = useState<string | null>(null);
   const [open, setOpen] = useState<{ id: string; paste: boolean } | null>(null);
-  /** The card the panel grows from and shrinks back into (kept until the exit finishes) */
+  /**
+   * The card the panel grew from. It stays the same while the panel moves between songs:
+   * handing the layoutId to another card that is already on the page makes Motion treat the
+   * card as the lead and hide the panel, leaving only the backdrop
+   */
   const [shared, setShared] = useState<string | null>(null);
   /** Songs already there on the first render: they appear without flying in */
   const [onLoad] = useState(() => new Set(tracks.map((t) => t.id)));
@@ -96,9 +100,17 @@ export function TrackGrid({
 
   function close() {
     const id = open?.id;
-    setOpen(null);
-    // Back to the card the panel came from
-    requestAnimationFrame(() => focusCard(id));
+    // Moved on to other songs: the panel fades out instead of shrinking into a card that is
+    // no longer the one shown (dropped a frame early, so the panel's exit sees it)
+    const moved = id !== shared;
+    if (moved) setShared(null);
+    const finish = () => {
+      setOpen(null);
+      // Back to the card of the song last shown
+      requestAnimationFrame(() => focusCard(id));
+    };
+    if (moved) requestAnimationFrame(finish);
+    else finish();
   }
 
   /** The next ticked song waiting for review after `fromId`, wrapping around */
@@ -117,7 +129,7 @@ export function TrackGrid({
     if (track.status === 'needs_review' && request.action !== 'include') {
       const next = nextToReview(track.id, track.id);
       if (open && next) {
-        setShared(next);
+        setActive(next);
         setOpen({ id: next, paste: false });
       } else if (next) focusCard(next);
     }
@@ -238,6 +250,7 @@ export function TrackGrid({
           <TrackDetail
             key="detail"
             track={opened}
+            layoutId={shared ? `card-${shared}` : undefined}
             index={openedIndex}
             total={tracks.length}
             candidates={candidates?.[opened.id] ?? null}
@@ -249,7 +262,6 @@ export function TrackGrid({
               const next = tracks[openedIndex + step];
               if (next) {
                 setActive(next.id);
-                setShared(next.id);
                 setOpen({ id: next.id, paste: false });
               }
             }}

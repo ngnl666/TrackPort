@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -35,9 +36,11 @@ export default function SharedPage({ params }: PageProps<'/s/[slug]'>) {
 async function Shared({ params }: Pick<PageProps<'/s/[slug]'>, 'params'>) {
   const playlist = await fetchSharedPlaylist((await params).slug);
   if (!playlist) notFound();
+  // Only picks which button to show; an expired session is caught when the copy is asked for
+  const signedIn = (await cookies()).has('tp_session');
   return (
     <div className="relative isolate">
-      <SharedList playlist={playlist} />
+      <SharedList playlist={playlist} signedIn={signedIn} />
       <div className="mx-auto max-w-6xl px-4 pb-20">
         <Link
           href="/"

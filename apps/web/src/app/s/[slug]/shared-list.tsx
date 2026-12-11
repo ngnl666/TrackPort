@@ -1,15 +1,21 @@
 'use client';
 
 import type { SharedPlaylist } from '@trackport/contracts';
-import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { Ambient } from '@/components/ambient';
 import { Cover } from '@/components/cover';
-import { Equalizer, PlayButton } from '@/components/play-button';
+import { Equalizer, PlayAllButton, PlayButton } from '@/components/play-button';
 import { stopPreview, togglePlayAll, useNowPlaying } from '@/lib/preview';
+import { CopyActions } from './copy-actions';
 
 /** Shared page: the collage header and the songs, each with a preview and its links */
-export function SharedList({ playlist }: { playlist: SharedPlaylist }) {
+export function SharedList({
+  playlist,
+  signedIn,
+}: {
+  playlist: SharedPlaylist;
+  signedIn: boolean;
+}) {
   const { key: playing, queued } = useNowPlaying();
   const [glow, setGlow] = useState(playlist.tracks[0] ?? null);
   const covers = playlist.tracks.slice(0, playlist.tracks.length >= 4 ? 4 : 1);
@@ -32,7 +38,7 @@ export function SharedList({ playlist }: { playlist: SharedPlaylist }) {
       <section className="flex flex-col gap-6 sm:flex-row sm:items-end">
         <div
           className={`grid size-44 shrink-0 overflow-hidden rounded-md shadow-2xl shadow-black/60 sm:size-56 ${
-            covers.length === 4 ? 'grid-cols-2' : ''
+            covers.length === 4 ? 'grid-cols-2 grid-rows-2' : ''
           }`}
         >
           {covers.map((t) => (
@@ -43,7 +49,7 @@ export function SharedList({ playlist }: { playlist: SharedPlaylist }) {
               seed={t.title}
               eager
               small={covers.length === 4}
-              className="size-full"
+              className="size-full min-h-0 min-w-0"
             />
           ))}
         </div>
@@ -56,28 +62,20 @@ export function SharedList({ playlist }: { playlist: SharedPlaylist }) {
         </div>
       </section>
 
-      <div>
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.06 }}
-          whileTap={{ scale: 0.94 }}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+        <PlayAllButton
+          playing={queued}
           onClick={() =>
             togglePlayAll(
               playlist.tracks.map((t) => ({ key: t.id, artist: t.artist, title: t.title })),
             )
           }
-          aria-pressed={queued}
-          aria-label={queued ? '停止試聽' : '依序試聽'}
-          className="grid size-14 place-items-center rounded-full bg-accent text-accent-ink shadow-xl shadow-black/40 hover:bg-accent-hover"
-        >
-          <svg viewBox="0 0 24 24" className={`size-6 ${queued ? '' : 'ml-1'}`} aria-hidden>
-            {queued ? (
-              <path d="M6 5h4v14H6zM14 5h4v14h-4z" fill="currentColor" />
-            ) : (
-              <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
-            )}
-          </svg>
-        </motion.button>
+        />
+        <CopyActions
+          slug={playlist.slug}
+          signedIn={signedIn}
+          videoIds={playlist.tracks.flatMap((t) => (t.youtube ? [t.youtube.videoId] : []))}
+        />
       </div>
 
       <ol className="flex flex-col" aria-label="曲目">

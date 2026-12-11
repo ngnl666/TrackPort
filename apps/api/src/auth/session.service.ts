@@ -21,8 +21,8 @@ export interface OAuthTx {
   nonce: string;
   codeVerifier: string;
   /**
-   * login: sign in. youtube: incremental authorization of an already signed-in user, who must
-   * come back with the same session (userId) and lands on returnTo afterwards
+   * login: sign in, then land on returnTo. youtube: incremental authorization of an already
+   * signed-in user, who must come back with the same session (userId) and lands on returnTo
    */
   purpose: 'login' | 'youtube';
   userId?: string;
@@ -30,7 +30,7 @@ export interface OAuthTx {
 }
 
 /**
- * Where the web app may send the user back to after connecting YouTube: a path on the web app
+ * Where the web app may send the user back to after signing in or connecting YouTube: a path on the web app
  * only. Anything else (//evil.com, https://...) would make the callback an open redirect
  */
 export function safeReturnPath(value: unknown): string {
@@ -126,7 +126,7 @@ export class SessionService {
           returnTo: safeReturnPath(returnTo),
         };
       }
-      return { state, nonce, codeVerifier, purpose: 'login' };
+      return { state, nonce, codeVerifier, purpose: 'login', returnTo: safeReturnPath(returnTo) };
     } catch {
       return null;
     }

@@ -102,28 +102,29 @@ docker compose -f infra/compose.yml --profile observability down
 
 ## API
 
-| 方法與路徑                                       | 說明                                                                                                  |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `GET /health`                                    | Postgres、Redis 狀態；任一個掛掉回 503                                                                |
-| `GET /auth/google`、`GET /auth/google/callback`  | Google 登入（只要 openid、email、profile）                                                            |
-| `POST /auth/logout`                              | 清除 session cookie                                                                                   |
-| `GET /me`                                        | 目前登入者                                                                                            |
-| `GET /me/usage`                                  | 本月已用、上限與重置日（台北時間換月）                                                                |
-| `POST /jobs`                                     | 建立轉換任務（貼上文字、YouTube 歌單網址或最多 3 張截圖，最多 50 首），需要 `Idempotency-Key`；回 202 |
-| `GET /jobs/:id`                                  | 任務狀態與曲目                                                                                        |
-| `GET /jobs/:id/events`                           | SSE 即時進度；`?after=` 從快照的游標開始，斷線用 `Last-Event-ID` 接續                                 |
-| `GET /jobs/:id/tracks`                           | 每首歌與它的候選影片（人工確認頁）                                                                    |
-| `PATCH /jobs/:id/tracks/:trackId`                | 人工確認任何一首：選候選、貼 YouTube 網址、略過，或勾選／取消勾選（`include`）；結果寫回對應表        |
-| `PUT /jobs/:id/order`                            | 拖曳後的播放清單順序（任務的每首歌各一次）；匯出照這個順序加歌                                        |
-| `POST /jobs/:id/share`、`DELETE /jobs/:id/share` | 開啟或關閉公開分享頁 `/s/{slug}`（只有擁有者）                                                        |
-| `GET /share/:slug`                               | 公開、不需要登入：勾選且找到的歌，依播放清單順序；沒有擁有者的資料                                    |
-| `POST /jobs/:id/export`                          | 匯出到 YouTube 或 Spotify（`target`；同一個任務再匯出只補上缺少的歌）；回 202 與事件游標              |
-| `GET /jobs/:id/export/csv`                       | 匯出 CSV（含 YouTube 與 song.link 連結）                                                              |
-| `GET /auth/google/youtube`                       | Incremental authorization：只在匯出前要 YouTube 權限                                                  |
-| `POST /auth/google/youtube/disconnect`           | 撤銷 YouTube 授權並刪除 token                                                                         |
-| `GET /auth/spotify`                              | 連結 Spotify（PKCE，只開放白名單）；callback 與 `GET /auth/spotify/finish` 完成綁定                   |
-| `POST /auth/spotify/disconnect`                  | 刪除 Spotify token                                                                                    |
-| `GET /events/ping`                               | SSE 連線測試：每 2 秒一則、共 30 則                                                                   |
+| 方法與路徑                                       | 說明                                                                                                     |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `GET /health`                                    | Postgres、Redis 狀態；任一個掛掉回 503                                                                   |
+| `GET /auth/google`、`GET /auth/google/callback`  | Google 登入（只要 openid、email、profile）；`?returnTo=` 登入後回到原頁（只接受站內路徑）                |
+| `POST /auth/logout`                              | 清除 session cookie                                                                                      |
+| `GET /me`                                        | 目前登入者                                                                                               |
+| `GET /me/usage`                                  | 本月已用、上限與重置日（台北時間換月）                                                                   |
+| `POST /jobs`                                     | 建立轉換任務（貼上文字、YouTube 歌單網址或最多 3 張截圖，最多 50 首），需要 `Idempotency-Key`；回 202    |
+| `GET /jobs/:id`                                  | 任務狀態與曲目                                                                                           |
+| `GET /jobs/:id/events`                           | SSE 即時進度；`?after=` 從快照的游標開始，斷線用 `Last-Event-ID` 接續                                    |
+| `GET /jobs/:id/tracks`                           | 每首歌與它的候選影片（人工確認頁）                                                                       |
+| `PATCH /jobs/:id/tracks/:trackId`                | 人工確認任何一首：選候選、貼 YouTube 網址、略過，或勾選／取消勾選（`include`）；結果寫回對應表           |
+| `PUT /jobs/:id/order`                            | 拖曳後的播放清單順序（任務的每首歌各一次）；匯出照這個順序加歌                                           |
+| `POST /jobs/:id/share`、`DELETE /jobs/:id/share` | 開啟或關閉公開分享頁 `/s/{slug}`（只有擁有者）                                                           |
+| `GET /share/:slug`                               | 公開、不需要登入：勾選且找到的歌，依播放清單順序；沒有擁有者的資料                                       |
+| `POST /share/:slug/copy`                         | 「建立我的播放清單」：把分享的歌（同樣的影片）複製成自己的任務，直接可匯出；不佔每月次數，重複按回同一份 |
+| `POST /jobs/:id/export`                          | 匯出到 YouTube 或 Spotify（`target`；同一個任務再匯出只補上缺少的歌）；回 202 與事件游標                 |
+| `GET /jobs/:id/export/csv`                       | 匯出 CSV（含 YouTube 與 song.link 連結）                                                                 |
+| `GET /auth/google/youtube`                       | Incremental authorization：只在匯出前要 YouTube 權限                                                     |
+| `POST /auth/google/youtube/disconnect`           | 撤銷 YouTube 授權並刪除 token                                                                            |
+| `GET /auth/spotify`                              | 連結 Spotify（PKCE，只開放白名單）；callback 與 `GET /auth/spotify/finish` 完成綁定                      |
+| `POST /auth/spotify/disconnect`                  | 刪除 Spotify token                                                                                       |
+| `GET /events/ping`                               | SSE 連線測試：每 2 秒一則、共 30 則                                                                      |
 
 `POST /jobs` 的錯誤：本月次數用完回 429（附重置日），全站每日 Claude 預算用完回 503；系統原因失敗的任務會自動退還次數。
 
@@ -201,6 +202,6 @@ Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢�
    - 第 7 週起（Grafana Cloud 免費方案 → Connections → Prometheus → 取得 remote write 網址與帳號，建立有 `metrics:write` 權限的 token）：`GRAFANA_CLOUD_PROMETHEUS_URL`、`GRAFANA_CLOUD_PROMETHEUS_USER`、`GRAFANA_CLOUD_API_KEY`。在 Grafana Cloud 匯入 `infra/grafana/dashboards/trackport.json`，資料來源選該 Prometheus。
 5. **GitHub**：建立 `production` environment，設 secrets `EC2_HOST`、`EC2_SSH_KEY`；推到 `main` 後 CI 綠燈會自動部署。
 6. **Vercel**：匯入 repo，Root Directory 設 `apps/web`，環境變數 `NEXT_PUBLIC_API_URL=https://api.<domain>`，網域綁 `app.<domain>`。
-7. **驗收**：在 `https://app.<domain>` 登入 → 首頁顯示「本月剩 10 次」→ `/ping` 收到 30 則事件。
+7. **驗收**：在 `https://app.<domain>` 登入 → 首頁顯示「本月剩 10 次」→ 建立一個任務，任務頁的進度即時更新（瀏覽器直連 `api.` 的 SSE）。
 8. **Spotify**：`bash scripts/spotify-check.sh`，結果填進 `docs/adr/0002-spotify-development-mode.md`。
 9. **Anthropic Console**：設好每月花費上限；開始標註 50 首評測集（放 `eval/`）。

@@ -313,3 +313,7 @@ export const SharedPlaylist = z.object({
   tracks: z.array(SharedTrack),
 });
 export type SharedPlaylist = z.infer<typeof SharedPlaylist>;
+
+/** POST /share/:slug/copy: the viewer's own job holding the shared songs, ready to export */
+export const CopySharedResponse = z.object({ jobId: z.uuid() });
+export type CopySharedResponse = z.infer<typeof CopySharedResponse>;

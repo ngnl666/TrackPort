@@ -49,8 +49,11 @@ export class AuthController {
   ) {}
 
   @Get('google')
-  async startGoogleLogin(@Res() res: Response): Promise<void> {
-    const { url, tx } = await this.google.beginLogin();
+  async startGoogleLogin(
+    @Query('returnTo') returnTo: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { url, tx } = await this.google.beginLogin(safeReturnPath(returnTo));
     await this.redirectWithTx(res, url, tx);
   }
 
@@ -86,7 +89,7 @@ export class AuthController {
       return res.redirect(302, this.webUrl(tx.returnTo ?? '/', outcome));
     }
 
-    const back = new URL('/', this.env.WEB_PUBLIC_URL);
+    const back = new URL(tx?.returnTo ?? '/', this.env.WEB_PUBLIC_URL);
     if (!tx) {
       back.searchParams.set('login', 'expired');
       return res.redirect(302, back.toString());
@@ -103,6 +106,8 @@ export class AuthController {
       );
     } catch (err) {
       this.logger.warn({ err }, 'google login failed');
+      // The home page is where login errors are shown
+      back.pathname = '/';
       back.searchParams.set('login', 'failed');
     }
     res.redirect(302, back.toString());
