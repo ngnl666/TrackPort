@@ -102,7 +102,7 @@ function next() {
 }
 
 /** Store previews are mastered loud: play them well below full volume */
-const VOLUME = 0.35;
+const VOLUME = 0.15;
 
 /** A gentle fade-in, so a preview does not start with a jolt */
 function fadeIn(el: HTMLAudioElement) {

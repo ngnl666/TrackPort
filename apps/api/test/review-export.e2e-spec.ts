@@ -128,6 +128,8 @@ const youtubeAccount = {
   loseCreateResponse: 0,
   failAfterAdd: 0,
   revoked: false,
+  /** Every write, in order: what a sync actually did */
+  calls: [] as string[],
 };
 const fakePlaylists: PlaylistClientFactory = (userId) => ({
   async findByMarker(marker) {
@@ -143,15 +145,26 @@ const fakePlaylists: PlaylistClientFactory = (userId) => ({
     if (youtubeAccount.loseCreateResponse-- > 0) throw new Error('socket hang up');
     return id;
   },
-  async videoIds(id) {
+  async items(id) {
     const p = youtubeAccount.playlists.get(id);
     if (!p) throw new PlaylistGone(id);
-    return new Set(p.videos);
+    return p.videos.map((v, i) => ({ itemId: `${id}-${i}`, id: v }));
   },
-  async add(id, videoId) {
-    youtubeAccount.playlists.get(id)!.videos.push(videoId);
+  async add(id, videoId, position) {
+    const videos = youtubeAccount.playlists.get(id)!.videos;
+    videos.splice(position ?? videos.length, 0, videoId);
+    youtubeAccount.calls.push(`add ${videoId}`);
     if (youtubeAccount.failAfterAdd-- > 0) throw new Error('YouTube 503 backendError');
     return 'added';
+  },
+  async remove(id, entry, at) {
+    youtubeAccount.playlists.get(id)!.videos.splice(at, 1);
+    youtubeAccount.calls.push(`remove ${entry.id}`);
+  },
+  async move(id, entry, from, to) {
+    const videos = youtubeAccount.playlists.get(id)!.videos;
+    videos.splice(to, 0, ...videos.splice(from, 1));
+    youtubeAccount.calls.push(`move ${entry.id}`);
   },
 });
 
@@ -390,8 +403,10 @@ describe('Review and YouTube export (e2e)', () => {
     expect(last).toMatchObject({ target: 'youtube', state: 'done', added: 3, total: 3 });
   });
 
-  it('exports again into the same playlist, adding only what is missing', async () => {
+  it('syncs into the same playlist: a replaced video swaps places with the new one', async () => {
     const job = await getJob(exportJobId);
+    const [before] = [...youtubeAccount.playlists.values()].filter((p) => p.owner === ids[0]);
+    const replaced = before!.videos[1];
     await patch(exportJobId, job.tracks[1]!.id, { action: 'video', video: 'picked00002' }).expect(
       200,
     );
@@ -400,8 +415,9 @@ describe('Review and YouTube export (e2e)', () => {
 
     const mine = [...youtubeAccount.playlists.values()].filter((p) => p.owner === ids[0]);
     expect(mine).toHaveLength(1);
-    expect(mine[0]!.videos).toHaveLength(4);
-    expect(mine[0]!.videos.at(-1)).toBe('picked00002');
+    expect(mine[0]!.videos).toHaveLength(3);
+    expect(mine[0]!.videos[1]).toBe('picked00002');
+    expect(mine[0]!.videos).not.toContain(replaced);
   });
 
   it('lets only one of two simultaneous export requests through', async () => {
@@ -509,6 +525,48 @@ describe('Review and YouTube export (e2e)', () => {
       p.description.includes(orderedJobId),
     );
     expect(playlist!.videos).toEqual([third!.youtube!.videoId, first!.youtube!.videoId]);
+  });
+
+  it('syncs an exported playlist: removes, reorders and adds, leaving songs added by hand', async () => {
+    const lines = ['G', 'H', 'I', 'J'].map((a) => `${a} - sync ${a} ${RUN}`);
+    const jobId = CreateJobResponse.parse((await post(lines.join('\n')).expect(202)).body).jobId;
+    const [g, h, i, j] = (await settle(jobId)).tracks;
+    const v = (t: JobResponse['tracks'][number] | undefined) => t!.youtube!.videoId;
+    await startExport(jobId).expect(202);
+    await settle(jobId);
+    const playlist = [...youtubeAccount.playlists.values()].find((p) =>
+      p.description.includes(jobId),
+    )!;
+    expect(playlist.videos).toEqual([v(g), v(h), v(i), v(j)]);
+    const lastSync = async () =>
+      (await events(jobId)).filter((e) => e.type === 'export' && e.state === 'done').at(-1);
+
+    // On YouTube, by hand: a song of the user's own, and a second copy of one of ours
+    playlist.videos.splice(1, 0, 'handadded01');
+    playlist.videos.push(v(g));
+    // In TrackPort: H left out, J moved to the top
+    await patch(jobId, h!.id, { action: 'include', included: false }).expect(200);
+    await http()
+      .put(`/jobs/${jobId}/order`)
+      .set('Cookie', cookies[0]!)
+      .send({ trackIds: [j!.id, g!.id, h!.id, i!.id] })
+      .expect(204);
+    youtubeAccount.calls.length = 0;
+    await startExport(jobId).expect(202);
+    expect((await settle(jobId)).status).toBe('done');
+    expect(playlist.videos).toEqual([v(j), v(g), 'handadded01', v(i)]);
+    // G and I already stood in the right order: only J moved (each write costs 50 units)
+    expect(youtubeAccount.calls).toEqual([`remove ${v(g)}`, `remove ${v(h)}`, `move ${v(j)}`]);
+    expect(await lastSync()).toMatchObject({ inserted: 0, removed: 1, moved: 1 });
+
+    // Ticked again: inserted right where it belongs, nothing else touched
+    await patch(jobId, h!.id, { action: 'include', included: true }).expect(200);
+    youtubeAccount.calls.length = 0;
+    await startExport(jobId).expect(202);
+    await settle(jobId);
+    expect(playlist.videos).toEqual([v(j), v(g), v(h), 'handadded01', v(i)]);
+    expect(youtubeAccount.calls).toEqual([`add ${v(h)}`]);
+    expect(await lastSync()).toMatchObject({ inserted: 1, removed: 0, moved: 0 });
   });
 
   it('shares a read-only page of the ticked songs, and turns it off', async () => {

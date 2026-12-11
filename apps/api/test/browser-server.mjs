@@ -154,12 +154,20 @@ const fakePlaylists = (userId) => ({
     playlists.set(id, { owner: userId, title, description, videos: [] });
     return id;
   },
-  async videoIds(id) {
-    return new Set(playlists.get(id)?.videos ?? []);
+  async items(id) {
+    return (playlists.get(id)?.videos ?? []).map((v, i) => ({ itemId: `${id}-${i}`, id: v }));
   },
-  async add(id, video) {
-    playlists.get(id).videos.push(video);
+  async add(id, video, position) {
+    const videos = playlists.get(id).videos;
+    videos.splice(position ?? videos.length, 0, video);
     return 'added';
+  },
+  async remove(id, _entry, at) {
+    playlists.get(id).videos.splice(at, 1);
+  },
+  async move(id, _entry, from, to) {
+    const videos = playlists.get(id).videos;
+    videos.splice(to, 0, ...videos.splice(from, 1));
   },
 });
 

@@ -168,11 +168,24 @@ const fakeSpotify: SpotifyClientFactory = (userId): SpotifyClient => ({
     }
     return id;
   },
-  async videoIds(playlistId) {
-    return new Set(spotify.playlists.get(playlistId)?.items ?? []);
+  async items(playlistId) {
+    return (spotify.playlists.get(playlistId)?.items ?? []).map((uri) => ({
+      itemId: uri,
+      id: uri,
+    }));
   },
-  async add(playlistId, uri) {
-    spotify.playlists.get(playlistId)!.items.push(uri);
+  async remove(playlistId, entry) {
+    // Like Spotify: every copy of the track goes
+    const p = spotify.playlists.get(playlistId)!;
+    p.items = p.items.filter((uri) => uri !== entry.id);
+  },
+  async move(playlistId, _entry, from, to) {
+    const items = spotify.playlists.get(playlistId)!.items;
+    items.splice(to, 0, ...items.splice(from, 1));
+  },
+  async add(playlistId, uri, position) {
+    const items = spotify.playlists.get(playlistId)!.items;
+    items.splice(position ?? items.length, 0, uri);
     if (spotify.failAfterAdd) {
       spotify.failAfterAdd--;
       throw new Error('Spotify 503');
@@ -438,6 +451,32 @@ describe('Spotify connect and export (e2e)', () => {
         ),
       );
     expect(mapped.map((m) => m.externalId).sort()).toEqual(['sp-queen', 'sp-sunny']);
+  });
+
+  it('syncs the playlist again: a second copy goes, songs added by hand stay, order follows', async () => {
+    const playlist = [...spotify.playlists.values()].find((p) => p.description.includes(firstJob))!;
+    // In Spotify, by hand: a song of the user's own, and a second copy of one of ours
+    playlist.items.push('spotify:track:mine', 'spotify:track:sp-sunny');
+    // In TrackPort: Queen moved to the top
+    for (const [position, order] of [
+      [1, 0],
+      [0, 1],
+      [2, 2],
+      [3, 3],
+    ] as const) {
+      await handle.db
+        .update(jobTracks)
+        .set({ playlistOrder: order })
+        .where(and(eq(jobTracks.jobId, firstJob), eq(jobTracks.position, position)));
+    }
+    await startExport(firstJob).expect(202);
+    expect((await settle(firstJob)).exports.spotify).toMatchObject({ error: null });
+    // Spotify removes every copy of a track, so the one to keep is put back in its place
+    expect(playlist.items).toEqual([
+      'spotify:track:sp-queen',
+      'spotify:track:sp-sunny',
+      'spotify:track:mine',
+    ]);
   });
 
   it('survives a lost create response and a failed add without duplicates, from the mapping', async () => {

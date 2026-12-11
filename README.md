@@ -91,7 +91,7 @@ docker compose -f infra/compose.yml --profile observability down
 
 設計見 [ADR-0010](docs/adr/0010-observability.md)。
 
-介面（第 8 週）：深色介面、橘色強調色，每首歌一張卡片（背景是專輯封面），勾選要不要加入清單、拖曳調整順序、30 秒試聽、公開分享頁；未登入的首頁有兩排自動輪播的專輯卡片。設計與取捨見 [ADR-0011](docs/adr/0011-cards-covers-and-motion.md)。
+介面（第 8 週）：深色介面、橘色強調色，每首歌一張卡片（背景是專輯封面），勾選要不要加入清單、拖曳調整順序、30 秒試聽、公開分享頁；未登入的首頁有兩排自動輪播的專輯卡片。設計與取捨見 [ADR-0011](docs/adr/0011-cards-covers-and-motion.md)。再匯出會同步整份清單：加入新勾選的歌、移除取消勾選的歌、照順序重排，使用者自己加進清單的歌不動（[ADR-0012](docs/adr/0012-playlist-sync.md)）。
 
 - 封面來自 Cover Art Archive（不需要金鑰）。第 8 週以前存的歌沒有封面資訊，補一次（每秒 1 次 MusicBrainz，需要 `MUSICBRAINZ_CONTACT`）：
   ```bash
@@ -118,7 +118,7 @@ docker compose -f infra/compose.yml --profile observability down
 | `POST /jobs/:id/share`、`DELETE /jobs/:id/share` | 開啟或關閉公開分享頁 `/s/{slug}`（只有擁有者）                                                           |
 | `GET /share/:slug`                               | 公開、不需要登入：勾選且找到的歌，依播放清單順序；沒有擁有者的資料                                       |
 | `POST /share/:slug/copy`                         | 「建立我的播放清單」：把分享的歌（同樣的影片）複製成自己的任務，直接可匯出；不佔每月次數，重複按回同一份 |
-| `POST /jobs/:id/export`                          | 匯出到 YouTube 或 Spotify（`target`；同一個任務再匯出只補上缺少的歌）；回 202 與事件游標                 |
+| `POST /jobs/:id/export`                          | 匯出到 YouTube 或 Spotify（`target`；同一個任務再匯出會同步：加入、移除、照順序排列）；回 202 與事件游標 |
 | `GET /jobs/:id/export/csv`                       | 匯出 CSV（含 YouTube 與 song.link 連結）                                                                 |
 | `GET /auth/google/youtube`                       | Incremental authorization：只在匯出前要 YouTube 權限                                                     |
 | `POST /auth/google/youtube/disconnect`           | 撤銷 YouTube 授權並刪除 token                                                                            |

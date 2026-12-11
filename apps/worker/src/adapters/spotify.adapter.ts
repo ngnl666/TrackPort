@@ -2,7 +2,7 @@ import type { PlaylistPrivacy } from '@trackport/contracts';
 import { failures, QuotaExhausted } from '../errors.js';
 import type { AccessTokenSource } from '../oauth/google-tokens.js';
 import { decodeEntities } from './youtube.adapter.js';
-import { PlaylistGone, type PlaylistClient } from './youtube-playlists.js';
+import { PlaylistGone, type PlaylistClient, type PlaylistEntry } from './youtube-playlists.js';
 
 const API = 'https://api.spotify.com/v1';
 /** Search returns at most 10 per request since February 2026 */
@@ -144,9 +144,9 @@ export class SpotifyApi implements SpotifyClient {
     return body.id;
   }
 
-  /** Track URIs already in the playlist; throws PlaylistGone when it was deleted */
-  async videoIds(playlistId: string): Promise<Set<string>> {
-    const out = new Set<string>();
+  /** The playlist's track URIs in order; throws PlaylistGone when it was deleted */
+  async items(playlistId: string): Promise<PlaylistEntry[]> {
+    const out: PlaylistEntry[] = [];
     for (let page = 0; page < MAX_PAGES; page++) {
       const body = await this.playlistCall<{
         items?: { item?: { uri?: string } | null }[];
@@ -156,16 +156,26 @@ export class SpotifyApi implements SpotifyClient {
         'GET',
         `/playlists/${playlistId}/items?limit=100&offset=${page * 100}&fields=items(item(uri)),next`,
       );
-      for (const entry of body.items ?? []) if (entry.item?.uri) out.add(entry.item.uri);
+      for (const entry of body.items ?? []) {
+        // A local file or an unavailable item can come back without a URI; it still holds a
+        // position, so it is kept (under a name no song has) for the indexes to line up
+        const uri = entry.item?.uri ?? `unknown:${out.length}`;
+        out.push({ itemId: uri, id: uri });
+      }
       if (!body.next) break;
     }
     return out;
   }
 
-  async add(playlistId: string, uri: string): Promise<'added' | 'unavailable'> {
+  async add(
+    playlistId: string,
+    uri: string,
+    position: number | null,
+  ): Promise<'added' | 'unavailable'> {
     try {
       await this.playlistCall(playlistId, 'POST', `/playlists/${playlistId}/items`, {
         uris: [uri],
+        ...(position !== null && { position }),
       });
       return 'added';
     } catch (err) {
@@ -173,6 +183,21 @@ export class SpotifyApi implements SpotifyClient {
       if (err instanceof SpotifyError && err.status === 400) return 'unavailable';
       throw err;
     }
+  }
+
+  /** Spotify removes by URI: every copy of the track goes */
+  async remove(playlistId: string, entry: PlaylistEntry): Promise<void> {
+    await this.playlistCall(playlistId, 'DELETE', `/playlists/${playlistId}/items`, {
+      items: [{ uri: entry.id }],
+    });
+  }
+
+  async move(playlistId: string, _entry: PlaylistEntry, from: number, to: number): Promise<void> {
+    // insert_before counts positions before the move: moving down lands one past the target
+    await this.playlistCall(playlistId, 'PUT', `/playlists/${playlistId}/items`, {
+      range_start: from,
+      insert_before: to > from ? to + 1 : to,
+    });
   }
 
   private async searchTracks(q: string): Promise<SpotifyTrack[]> {

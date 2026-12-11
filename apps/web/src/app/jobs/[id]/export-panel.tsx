@@ -191,7 +191,7 @@ function PlatformExport({
       )}
       {saved?.playlistUrl && (
         <p>
-          {mine ? '正在更新播放清單' : '已匯出'}：
+          {mine ? '正在同步播放清單' : '已匯出'}：
           <a
             href={saved.playlistUrl}
             target="_blank"
@@ -202,6 +202,11 @@ function PlatformExport({
           </a>
         </p>
       )}
+      {!mine && progress?.target === target && progress.state === 'done' && saved?.playlistUrl && (
+        <p role="status" className="text-muted">
+          {syncSummary(progress)}
+        </p>
+      )}
       {!mine && saved && saved.missing.length > 0 && (
         <MissingSongs platform={p} tracks={job.tracks} positions={saved.missing} />
       )}
@@ -210,7 +215,7 @@ function PlatformExport({
       {mine ? (
         <p role="status" aria-live="polite" className="font-bold">
           {progress
-            ? `正在加入播放清單：${progress.added} / ${progress.total} ${p.unit}`
+            ? `${saved?.playlistUrl ? '同步中' : '正在加入播放清單'}：${progress.added} / ${progress.total} ${p.unit}`
             : '準備匯出中…'}
           {progress && progress.unavailable > 0 && p.unavailable(progress.unavailable)}
         </p>
@@ -265,14 +270,18 @@ function PlatformExport({
               </div>
             </div>
           )}
+          {saved?.playlistUrl && (
+            <p className="text-muted">
+              同步會加入新勾選的歌、移除取消勾選的歌，並照 TrackPort 的順序重新排列；你自己在{' '}
+              {p.name} 加進這份清單的歌不會被動到。
+            </p>
+          )}
           <button
             type="submit"
             disabled={starting}
             className={`w-fit rounded-full px-6 py-2.5 font-bold transition hover:scale-[1.04] disabled:scale-100 disabled:opacity-50 ${BUTTON[target]}`}
           >
-            {saved?.playlistUrl
-              ? '更新播放清單（只加入還沒有的歌）'
-              : `建立 ${p.name} 播放清單（${count} ${p.unit}）`}
+            {saved?.playlistUrl ? '同步播放清單' : `建立 ${p.name} 播放清單（${count} ${p.unit}）`}
           </button>
           {error && (
             <p role="alert" className={alertClass}>
@@ -283,6 +292,16 @@ function PlatformExport({
       )}
     </section>
   );
+}
+
+/** What the last sync changed, in one line */
+function syncSummary(p: ExportProgress) {
+  const parts = [
+    p.inserted > 0 && `加入 ${p.inserted} 首`,
+    p.removed > 0 && `移除 ${p.removed} 首`,
+    p.moved > 0 && `調整 ${p.moved} 首的順序`,
+  ].filter(Boolean);
+  return parts.length > 0 ? `這次同步：${parts.join('、')}。` : '播放清單已經是最新的。';
 }
 
 /** The songs the last export left out, each with a search link to add it by hand */
@@ -321,7 +340,7 @@ function MissingSongs({
         ))}
       </ul>
       <p className="text-xs text-muted">
-        可以自己搜尋後加進清單；之後再按一次匯出，TrackPort 只會補上還沒有的歌，不會重複加入。
+        可以自己搜尋後加進清單；之後再同步，TrackPort 不會移除你自己加的歌，也不會重複加入。
       </p>
     </div>
   );

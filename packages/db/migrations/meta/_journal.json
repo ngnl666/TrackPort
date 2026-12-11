@@ -64,6 +64,13 @@
       "when": 1796912719098,
       "tag": "0008_week8_cards_share",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796978034598,
+      "tag": "0009_playlist_sync",
+      "breakpoints": true
     }
   ]
 }

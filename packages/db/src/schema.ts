@@ -124,9 +124,10 @@ export const conversionJobs = pgTable(
 );
 
 /**
- * A job's playlist on one platform. One job can be exported to YouTube and to Spotify; each
- * export adds only what its playlist does not have yet, so retries and re-exports never
- * duplicate songs.
+ * A job's playlist on one platform. One job can be exported to YouTube and to Spotify. Every
+ * export syncs the playlist with the job: adds what is missing, removes what TrackPort put
+ * there that is no longer ticked, and puts the songs in the job's order. Each attempt reads
+ * the playlist first, so retries never duplicate songs.
  */
 export const playlistExports = pgTable(
   'playlist_exports',
@@ -149,6 +150,12 @@ export const playlistExports = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::integer[]`),
+    /**
+     * Video ids or track URIs TrackPort put in the playlist. A sync removes only these when
+     * they are unticked; songs the user added by hand stay. Null for playlists exported before
+     * this was recorded: everything in them counts as TrackPort's
+     */
+    managedItems: text('managed_items').array(),
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.jobId, t.platform] })],

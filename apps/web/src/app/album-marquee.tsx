@@ -16,7 +16,7 @@ export function AlbumMarquee() {
           華語、日韓、西洋，一次對齊
         </h2>
         <p className="mt-2 text-sm text-muted">
-          不管歌單是文字、截圖還是 YouTube 網址，都能一次變成 YouTube 或 Spotify 播放清單。
+          無論歌單是文字、截圖還是 YouTube 網址，都能一次變成 YouTube 或 Spotify 播放清單。
         </p>
       </div>
       <div className="marquee-mask flex flex-col gap-4">

@@ -91,7 +91,12 @@ describe('SpotifyApi', () => {
       json({ items: [{ id: 'x', description: 'other' }], next: 'more' }),
       json({ items: [{ id: 'p9', description: '由 TrackPort 建立（TrackPort job j1）' }] }),
     );
-    expect(await api.videoIds('p1')).toEqual(new Set(['spotify:track:a', 'spotify:track:b']));
+    // The entry without a URI (a local file) keeps its place, so indexes line up
+    expect((await api.items('p1')).map((e) => e.id)).toEqual([
+      'spotify:track:a',
+      'unknown:1',
+      'spotify:track:b',
+    ]);
     expect(url(0).pathname).toBe('/v1/playlists/p1/items');
     expect(url(1).searchParams.get('offset')).toBe('100');
     expect(await api.findByMarker('TrackPort job j1')).toBe('p9');
@@ -103,10 +108,32 @@ describe('SpotifyApi', () => {
       json({ error: { status: 400 } }, 400),
       json({ error: { status: 404 } }, 404),
     );
-    expect(await api.add('p1', 'spotify:track:a')).toBe('added');
+    expect(await api.add('p1', 'spotify:track:a', null)).toBe('added');
     expect(JSON.parse(init(0).body as string)).toEqual({ uris: ['spotify:track:a'] });
-    expect(await api.add('p1', 'spotify:track:bad')).toBe('unavailable');
-    await expect(api.videoIds('gone')).rejects.toBeInstanceOf(PlaylistGone);
+    expect(await api.add('p1', 'spotify:track:bad', null)).toBe('unavailable');
+    await expect(api.items('gone')).rejects.toBeInstanceOf(PlaylistGone);
+  });
+
+  it('inserts at a position, removes by URI and moves with range_start / insert_before', async () => {
+    const { api, url, init } = setup(
+      json({ snapshot_id: 's' }, 201),
+      json({ snapshot_id: 's' }),
+      json({ snapshot_id: 's' }),
+      json({ snapshot_id: 's' }),
+    );
+    const entry = { itemId: 'spotify:track:a', id: 'spotify:track:a' };
+    await api.add('p1', 'spotify:track:a', 3);
+    expect(JSON.parse(init(0).body as string)).toEqual({ uris: ['spotify:track:a'], position: 3 });
+    await api.remove('p1', entry);
+    expect(init(1).method).toBe('DELETE');
+    expect(url(1).pathname).toBe('/v1/playlists/p1/items');
+    expect(JSON.parse(init(1).body as string)).toEqual({ items: [{ uri: 'spotify:track:a' }] });
+    // Up: lands right at the target. Down: insert_before counts positions before the move
+    await api.move('p1', entry, 4, 1);
+    expect(JSON.parse(init(2).body as string)).toEqual({ range_start: 4, insert_before: 1 });
+    await api.move('p1', entry, 1, 4);
+    expect(init(3).method).toBe('PUT');
+    expect(JSON.parse(init(3).body as string)).toEqual({ range_start: 1, insert_before: 5 });
   });
 
   it('refreshes the token once on 401, then asks the user to reconnect', async () => {

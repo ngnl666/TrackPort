@@ -8,6 +8,7 @@ import {
   jobTracks,
   llmCalls,
   playlistExports,
+  sql,
   trackCandidates,
   users,
   type Database,
@@ -25,6 +26,7 @@ import {
   YOUTUBE_PLAYLISTS,
   type PlaylistClient,
   type PlaylistClientFactory,
+  type PlaylistEntry,
 } from '../adapters/youtube-playlists.js';
 import { DB } from '../config.js';
 import { METRICS, type Metrics } from '../metrics.js';
@@ -54,6 +56,10 @@ interface Progress {
   unavailable: number;
   /** Positions of the songs left out so far */
   missing: number[];
+  /** What this sync changed: songs put in, taken out, moved into place */
+  inserted: number;
+  removed: number;
+  moved: number;
 }
 
 interface Items {
@@ -81,11 +87,38 @@ const GENERIC_FAILURE: Record<ExportTarget, string> = {
 };
 
 /**
- * Exports a job's matched songs to a YouTube or Spotify playlist. Safe to retry at any point:
+ * Indexes (into `ranks`) of a longest increasing run: the songs already in the right order
+ * relative to each other. They stay where they are and everything else moves around them,
+ * which takes the fewest moves (each one costs 50 YouTube units)
+ */
+export function steadyIndexes(ranks: number[]): Set<number> {
+  const tails: number[] = []; // tails[k]: index ending the best run of length k + 1
+  const prev: number[] = new Array<number>(ranks.length).fill(-1);
+  ranks.forEach((rank, i) => {
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ranks[tails[mid]!]! < rank) lo = mid + 1;
+      else hi = mid;
+    }
+    prev[i] = lo > 0 ? tails[lo - 1]! : -1;
+    tails[lo] = i;
+  });
+  const out = new Set<number>();
+  for (let i = tails.at(-1) ?? -1; i !== -1; i = prev[i]!) out.add(i);
+  return out;
+}
+
+/**
+ * Syncs a job's ticked, matched songs to a YouTube or Spotify playlist: adds what is missing,
+ * removes what TrackPort put there that is no longer ticked (songs added by hand stay), and
+ * puts everything in the job's order with as few moves as it can. Safe to retry at any point:
  * - the playlist id is saved (playlist_exports) as soon as it exists, and a playlist created
  *   by an attempt whose response was lost is found again by the job id in its description;
- * - every attempt lists what the playlist already has and adds only the rest, so a retry after
- *   a crash between two inserts never adds a song twice.
+ * - every attempt reads the playlist first and works from what is actually there, so a retry
+ *   after a crash never adds a song twice or moves the wrong one;
+ * - a song is recorded as TrackPort's before it is added, so a later sync can remove it.
  * A used-up YouTube budget or a Spotify 429 parks the job until it may continue.
  */
 @Injectable()
@@ -114,26 +147,87 @@ export class ExportProcessor {
     const target = this.target(job, data.target);
 
     const { ids, positionsOf, missing } = await target.items();
-    const { playlistId, existing } = await this.openPlaylist(job, data, target);
+    const opened = await this.openPlaylist(job, data, target);
+    const { playlistId } = opened;
     const url = target.url(playlistId);
+    const wanted = new Set(ids);
     const progress: Progress = {
-      added: ids.filter((id) => existing.has(id)).length,
+      added: 0,
       total: ids.length + missing.length,
       unavailable: missing.length,
       missing: [...missing],
+      inserted: 0,
+      removed: 0,
+      moved: 0,
     };
+    // Exported before TrackPort kept track: everything in the playlist counts as its own
+    let managed = opened.managed;
+    if (!managed) {
+      managed = opened.entries.map((e) => e.id);
+      await this.saveExport(job.id, data.target, { managedItems: managed });
+    }
+    const ours = new Set(managed);
+
+    // 1. Take out what should not be there: unticked songs TrackPort added, and second copies
+    let list = opened.entries;
+    const seen = new Set<string>();
+    const extra = list.flatMap((entry, at) => {
+      const surplus = wanted.has(entry.id) ? seen.has(entry.id) : ours.has(entry.id);
+      seen.add(entry.id);
+      return surplus ? [{ entry, at }] : [];
+    });
+    if (extra.length > 0) {
+      await this.publish(job.id, data.target, 'running', progress, url);
+      // From the end, so the earlier indexes stay valid
+      for (const { entry, at } of extra.reverse()) {
+        await target.charge('remove');
+        await this.call(() => target.client.remove(playlistId, entry, at));
+        if (!wanted.has(entry.id)) progress.removed++;
+      }
+      // Read again: Spotify removes every copy of a track, not just the one asked for
+      await target.charge('list');
+      list = await this.call(() => target.client.items(playlistId));
+    }
+    progress.added = ids.filter((id) => list.some((e) => e.id === id)).length;
     await this.publish(job.id, data.target, 'running', progress, url);
 
+    // 2. Walk the job's order: each song goes right after the one before it. Songs already in
+    // the right relative order stay put; the others move, and missing ones are inserted
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    const ranked = list.flatMap((e, at) => (rank.has(e.id) ? [{ id: e.id, at }] : []));
+    const steady = new Set(
+      [...steadyIndexes(ranked.map((r) => rank.get(r.id)!))].map((i) => ranked[i]!.id),
+    );
+    let anchor = -1; // where the previous song of the job sits
     for (const id of ids) {
-      if (existing.has(id)) continue;
-      await target.charge('add');
-      const result = await this.call(() => target.client.add(playlistId, id));
-      if (result === 'added') {
-        existing.add(id);
-        progress.added++;
+      const to = anchor + 1;
+      const from = list.findIndex((e) => e.id === id);
+      if (from === -1) {
+        await target.charge('add');
+        // Recorded first: if the response is lost, the next sync still knows it is ours
+        await this.remember(job.id, data.target, id);
+        const result = await this.call(() =>
+          target.client.add(playlistId, id, to < list.length ? to : null),
+        );
+        if (result === 'added') {
+          list.splice(to, 0, { itemId: '', id });
+          anchor = to;
+          progress.added++;
+          progress.inserted++;
+        } else {
+          progress.unavailable++;
+          progress.missing.push(...(positionsOf.get(id) ?? []));
+        }
+      } else if (steady.has(id) || from === to) {
+        anchor = from;
       } else {
-        progress.unavailable++;
-        progress.missing.push(...(positionsOf.get(id) ?? []));
+        const final = from < to ? to - 1 : to;
+        const [entry] = list.splice(from, 1) as [PlaylistEntry];
+        await target.charge('move');
+        await this.call(() => target.client.move(playlistId, entry, from, final));
+        list.splice(final, 0, entry);
+        anchor = final;
+        progress.moved++;
       }
       await this.publish(job.id, data.target, 'running', progress, url);
     }
@@ -143,6 +237,8 @@ export class ExportProcessor {
       exportedAt: new Date(),
       error: null,
       missing: progress.missing,
+      // What TrackPort put there and is still there
+      managedItems: ids.filter((id) => list.some((e) => e.id === id)),
     });
     await this.db
       .update(conversionJobs)
@@ -184,6 +280,9 @@ export class ExportProcessor {
       total: 0,
       unavailable: 0,
       missing: saved?.missing ?? [],
+      inserted: 0,
+      removed: 0,
+      moved: 0,
       playlistUrl: saved?.playlistId ? this.urlFor(target, saved.playlistId) : null,
       error: message,
       reauthorize: ['youtube_reauthorize', 'spotify_reauthorize'].includes(failure?.code ?? ''),
@@ -232,16 +331,23 @@ export class ExportProcessor {
     return platform === 'spotify' ? spotifyPlaylistUrl(playlistId) : playlistUrl(playlistId);
   }
 
-  /** The playlist to add to and what it already contains */
-  private async openPlaylist(job: JobRow, data: ExportJobData, target: Target) {
+  /**
+   * The playlist to sync, what it holds now, and which songs in it TrackPort put there (null:
+   * exported before that was recorded)
+   */
+  private async openPlaylist(
+    job: JobRow,
+    data: ExportJobData,
+    target: Target,
+  ): Promise<{ playlistId: string; entries: PlaylistEntry[]; managed: string[] | null }> {
     const saved = await this.db.query.playlistExports.findFirst({
       where: and(eq(playlistExports.jobId, job.id), eq(playlistExports.platform, data.target)),
     });
     if (saved?.playlistId) {
       await target.charge('list');
       try {
-        const existing = await this.call(() => target.client.videoIds(saved.playlistId!));
-        return { playlistId: saved.playlistId, existing };
+        const entries = await this.call(() => target.client.items(saved.playlistId!));
+        return { playlistId: saved.playlistId, entries, managed: saved.managedItems };
       } catch (err) {
         if (!(err instanceof PlaylistGone)) throw err;
         // Deleted by the user since the last export: start a new one
@@ -256,11 +362,12 @@ export class ExportProcessor {
         target.client.create(data.title, `由 TrackPort 建立（${marker}）`, data.privacy),
       );
     }
-    // Saved before adding anything, so no later failure can lose track of the playlist
-    await this.saveExport(job.id, data.target, { playlistId });
+    // Saved before adding anything, so no later failure can lose track of the playlist. A new
+    // playlist (or one found by its marker) holds only what TrackPort put there
+    await this.saveExport(job.id, data.target, { playlistId, managedItems: null });
     await target.charge('list');
-    const existing = await this.call(() => target.client.videoIds(playlistId!));
-    return { playlistId, existing };
+    const entries = await this.call(() => target.client.items(playlistId!));
+    return { playlistId, entries, managed: null };
   }
 
   private async saveExport(
@@ -271,6 +378,7 @@ export class ExportProcessor {
       exportedAt: Date;
       error: string | null;
       missing: number[];
+      managedItems: string[] | null;
     }>,
   ) {
     const [row] = await this.db
@@ -340,6 +448,16 @@ export class ExportProcessor {
   }
 
   /** YouTube said the quota is gone even though our count disagrees: trust YouTube */
+  /** Marks a song as TrackPort's in this playlist, before it is added */
+  private async remember(jobId: string, platform: ExportTarget, id: string) {
+    await this.db
+      .update(playlistExports)
+      .set({
+        managedItems: sql`array_append(coalesce(${playlistExports.managedItems}, '{}'), ${id})`,
+      })
+      .where(and(eq(playlistExports.jobId, jobId), eq(playlistExports.platform, platform)));
+  }
+
   private async call<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn();

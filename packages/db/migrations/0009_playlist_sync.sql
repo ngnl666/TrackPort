@@ -1,0 +1,1 @@
+ALTER TABLE "playlist_exports" ADD COLUMN "managed_items" text[];

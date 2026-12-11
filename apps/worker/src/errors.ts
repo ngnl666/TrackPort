@@ -93,6 +93,14 @@ export const failures = {
   /** 429 with reason QUOTA_EXCEEDED: Spotify says stop, not retry */
   spotifyQuota: (cause: unknown) =>
     new JobFailure('spotify_quota', 'Spotify 的開發者額度暫時用完了，請稍後再匯出', false, cause),
+  /** The playlist is sorted by date or title on YouTube: positions cannot be set */
+  youtubeManualSort: (cause: unknown) =>
+    new JobFailure(
+      'youtube_manual_sort',
+      '這個 YouTube 播放清單的排序方式不是「手動」，無法調整順序。請在 YouTube 把排序改回「手動」後再同步',
+      false,
+      cause,
+    ),
   exportUnavailable: (cause: unknown) =>
     new JobFailure('export_unavailable', 'YouTube 匯出目前無法使用，請稍後再試', false, cause),
 };

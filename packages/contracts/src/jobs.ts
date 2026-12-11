@@ -261,6 +261,10 @@ export const JobEvent = z.discriminatedUnion('type', [
     unavailable: z.number().int().nonnegative(),
     /** Positions (0-based) of the songs left out so far; complete in the final event */
     missing: z.array(z.number().int().nonnegative()),
+    /** What this sync changed in the playlist: songs put in, taken out, moved into place */
+    inserted: z.number().int().nonnegative().default(0),
+    removed: z.number().int().nonnegative().default(0),
+    moved: z.number().int().nonnegative().default(0),
     playlistUrl: z.url().nullable(),
     error: z.string().nullable(),
     /** The platform's authorization is gone or lacks the scope: connect the account again */

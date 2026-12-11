@@ -968,11 +968,11 @@ window.ARCH = {
         },
         {
           edge: 'worker-yt',
-          note: '建立清單（50 單位）後馬上存 ID；回應遺失時，重試用描述裡的任務 ID 找回同一個清單。每次嘗試都先列出清單裡已有的影片，只加缺少的（每首 50 單位），所以任何時候中斷重試都不會重複加歌。',
+          note: '建立清單（50 單位）後馬上存 ID；回應遺失時，重試用描述裡的任務 ID 找回同一個清單。之後每次匯出都是同步：先讀出清單現在的內容，移除 TrackPort 放進去、但已經取消勾選的歌（使用者自己加的不動），再照任務的順序排好：已經排對的最長一段不動，其餘的移動或插入到位（加、刪、移動每次 50 單位）。每次嘗試都從清單的實際內容算起，任何時候中斷重試都不會重複加歌或移錯。',
         },
         {
           edge: 'worker-spotify',
-          note: '匯出到 Spotify 時才把每首歌對到 Spotify：先查共用對應表，再用 MusicBrainz 給的 ISRC 精確查同一個錄音，接著搜尋（先 `track:` `artist:` 精確欄位，找不到再用「歌手 歌名」與別名放寬，YouTube 影片的頻道名也當成歌手別名），以同一套規則評分；規則沒把握時交給 Claude 仲裁（例如羅馬拼音的 bungeitengoku 就是 文藝天国）。結果寫回 `platform_mappings`。還是找不到的歌記在 `playlist_exports.missing`，頁面逐首列出。之後的建清單、去重加歌和 YouTube 共用同一段程式；收到 429 時所有 Spotify 任務一起暫停到 `Retry-After`。',
+          note: '匯出到 Spotify 時才把每首歌對到 Spotify：先查共用對應表，再用 MusicBrainz 給的 ISRC 精確查同一個錄音，接著搜尋（先 `track:` `artist:` 精確欄位，找不到再用「歌手 歌名」與別名放寬，YouTube 影片的頻道名也當成歌手別名），以同一套規則評分；規則沒把握時交給 Claude 仲裁（例如羅馬拼音的 bungeitengoku 就是 文藝天国）。結果寫回 `platform_mappings`。還是找不到的歌記在 `playlist_exports.missing`，頁面逐首列出。之後的建清單與同步（加入、移除、排序）和 YouTube 共用同一段程式；收到 429 時所有 Spotify 任務一起暫停到 `Retry-After`。',
         },
         { edge: 'worker-songlink', note: '為每首歌產生跨平台連結。' },
         {
@@ -1296,6 +1296,11 @@ window.ARCH = {
             type: 'int[]',
             note: '最近一次匯出沒加進清單的歌（位置）：Spotify 上找不到，或 YouTube 拒絕的影片。頁面逐首列出，附搜尋連結讓使用者自己補。',
           },
+          {
+            name: 'managed_items',
+            type: 'text[]?',
+            note: 'TrackPort 放進清單的影片 ID 或 Spotify URI。同步時只會移除這些（取消勾選的歌），使用者自己加進清單的歌不動。加入前先記下，回應遺失也不會漏記。`null`：記錄之前就匯出的清單，第一次同步時把清單現有的內容都當成 TrackPort 的。',
+          },
           { name: 'updated_at', type: 'timestamptz' },
         ],
         notes: [
@@ -1312,7 +1317,11 @@ window.ARCH = {
         columns: [
           { name: 'id', type: 'uuid', key: 'pk' },
           { name: 'job_id', type: 'uuid', key: 'fk', ref: 'conversion_jobs.id' },
-          { name: 'position', type: 'int', note: '在原歌單的順序；匯出時照這個順序加入。' },
+          {
+            name: 'position',
+            type: 'int',
+            note: '在原歌單的順序；沒拖曳排序時，匯出照這個順序排列。',
+          },
           { name: 'raw_text', type: 'text', note: '解析前的原始文字，方便除錯與重新解析。' },
           { name: 'artist', type: 'text?' },
           {

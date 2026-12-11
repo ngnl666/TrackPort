@@ -3,7 +3,15 @@ import { failures, QuotaExhausted } from '../errors.js';
 import type { AccessTokenSource } from '../oauth/google-tokens.js';
 
 /** Quota units per call (YouTube Data API v3 cost table); charged to the budget before each call */
-export const PLAYLIST_COSTS = { list: 1, create: 50, add: 50 } as const;
+export const PLAYLIST_COSTS = { list: 1, create: 50, add: 50, remove: 50, move: 50 } as const;
+
+/** One song in a playlist, in order */
+export interface PlaylistEntry {
+  /** The platform's handle on this copy: YouTube's playlist item id, Spotify's track URI */
+  itemId: string;
+  /** Video id (YouTube) or track URI (Spotify) */
+  id: string;
+}
 
 /** The playlist was deleted on YouTube after an earlier export */
 export class PlaylistGone extends Error {
@@ -13,7 +21,7 @@ export class PlaylistGone extends Error {
   }
 }
 
-/** Writes to one user's YouTube account */
+/** Writes to one user's playlists (YouTube, and Spotify through the same interface) */
 export interface PlaylistClient {
   /**
    * A playlist of this user whose description contains `marker`. Finds the playlist an earlier
@@ -21,10 +29,17 @@ export interface PlaylistClient {
    */
   findByMarker(marker: string): Promise<string | null>;
   create(title: string, description: string, privacy: PlaylistPrivacy): Promise<string>;
-  /** Video ids already in the playlist; throws PlaylistGone when it was deleted */
-  videoIds(playlistId: string): Promise<Set<string>>;
-  /** 'unavailable' when the video no longer exists; it is skipped */
-  add(playlistId: string, videoId: string): Promise<'added' | 'unavailable'>;
+  /** What the playlist holds, in order; throws PlaylistGone when it was deleted */
+  items(playlistId: string): Promise<PlaylistEntry[]>;
+  /**
+   * Inserts at `position` (0-based), or at the end when null. 'unavailable' when the video or
+   * track no longer exists; it is skipped
+   */
+  add(playlistId: string, id: string, position: number | null): Promise<'added' | 'unavailable'>;
+  /** Removes the entry at index `at` (Spotify removes every copy of that track) */
+  remove(playlistId: string, entry: PlaylistEntry, at: number): Promise<void>;
+  /** Moves the entry at index `from` so that it ends up at index `to` */
+  move(playlistId: string, entry: PlaylistEntry, from: number, to: number): Promise<void>;
 }
 
 /** Builds a client acting as `userId`; tests swap in an in-memory playlist */
@@ -97,14 +112,17 @@ export class YouTubePlaylistApi implements PlaylistClient {
     return body.id;
   }
 
-  async videoIds(playlistId: string): Promise<Set<string>> {
-    const ids = new Set<string>();
+  async items(playlistId: string): Promise<PlaylistEntry[]> {
+    const entries: (PlaylistEntry & { position: number })[] = [];
     let pageToken: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
-      let body: Page<{ contentDetails?: { videoId?: string } }>;
+      let body: Page<{
+        id?: string;
+        snippet?: { position?: number; resourceId?: { videoId?: string } };
+      }>;
       try {
         body = await this.call('GET', 'playlistItems', {
-          part: 'contentDetails',
+          part: 'snippet',
           playlistId,
           maxResults: '50',
           ...(pageToken && { pageToken }),
@@ -116,21 +134,41 @@ export class YouTubePlaylistApi implements PlaylistClient {
         throw err;
       }
       for (const item of body.items ?? []) {
-        if (item.contentDetails?.videoId) ids.add(item.contentDetails.videoId);
+        const videoId = item.snippet?.resourceId?.videoId;
+        if (item.id && videoId) {
+          entries.push({
+            itemId: item.id,
+            id: videoId,
+            position: item.snippet?.position ?? entries.length,
+          });
+        }
       }
       pageToken = body.nextPageToken;
       if (!pageToken) break;
     }
-    return ids;
+    return entries
+      .sort((a, b) => a.position - b.position)
+      .map(({ itemId, id }) => ({ itemId, id }));
   }
 
-  async add(playlistId: string, videoId: string): Promise<'added' | 'unavailable'> {
+  async add(
+    playlistId: string,
+    videoId: string,
+    position: number | null,
+  ): Promise<'added' | 'unavailable'> {
     try {
       await this.call(
         'POST',
         'playlistItems',
         { part: 'snippet' },
-        { snippet: { playlistId, resourceId: { kind: 'youtube#video', videoId } } },
+        {
+          snippet: {
+            playlistId,
+            resourceId: { kind: 'youtube#video', videoId },
+            // Only when inserting mid-list: a position needs the playlist sorted by hand
+            ...(position !== null && { position }),
+          },
+        },
       );
       return 'added';
     } catch (err) {
@@ -142,8 +180,44 @@ export class YouTubePlaylistApi implements PlaylistClient {
     }
   }
 
+  async remove(playlistId: string, entry: PlaylistEntry): Promise<void> {
+    try {
+      await this.call('DELETE', 'playlistItems', { id: entry.itemId });
+    } catch (err) {
+      // Already gone (removed by hand, or by an earlier attempt whose response was lost)
+      if (err instanceof ApiError && err.reason === 'playlistItemNotFound') return;
+      if (err instanceof ApiError && err.reason === 'playlistNotFound') {
+        throw new PlaylistGone(playlistId);
+      }
+      throw err;
+    }
+  }
+
+  async move(playlistId: string, entry: PlaylistEntry, _from: number, to: number): Promise<void> {
+    try {
+      await this.call(
+        'PUT',
+        'playlistItems',
+        { part: 'snippet' },
+        {
+          id: entry.itemId,
+          snippet: {
+            playlistId,
+            resourceId: { kind: 'youtube#video', videoId: entry.id },
+            position: to,
+          },
+        },
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.reason === 'playlistNotFound') {
+        throw new PlaylistGone(playlistId);
+      }
+      throw err;
+    }
+  }
+
   private async call<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     endpoint: string,
     params: Record<string, string>,
     json?: unknown,
@@ -164,7 +238,8 @@ export class YouTubePlaylistApi implements PlaylistClient {
     let res = await send(false);
     // An access token can die early (revoked session, clock skew): refresh once and retry
     if (res.status === 401) res = await send(true);
-    if (res.ok) return (await res.json()) as T;
+    // playlistItems.delete answers 204 with no body
+    if (res.ok) return (res.status === 204 ? {} : await res.json()) as T;
 
     const text = await res.text();
     let reason: string | undefined;
@@ -178,6 +253,7 @@ export class YouTubePlaylistApi implements PlaylistClient {
       throw new QuotaExhausted('youtube', err);
     }
     if (reason === 'youtubeSignupRequired') throw failures.youtubeNoChannel(err);
+    if (reason === 'manualSortRequired') throw failures.youtubeManualSort(err);
     if (res.status === 401 || reason === 'insufficientPermissions') {
       throw failures.youtubeReauthorize(err);
     }

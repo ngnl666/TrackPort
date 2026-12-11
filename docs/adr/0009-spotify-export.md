@@ -31,11 +31,11 @@
   3. 搜尋，以 YouTube 候選同一套規則評分：先用 `track:"…" artist:"…"` 精確欄位；規則不接受時再用「歌手 歌名」不加欄位、歌手別名、歌名別名放寬。YouTube 上選定影片的頻道名（去掉 `- Topic`）也當成歌手別名，因為它常是歌手的原文名字。Spotify 的同一個錄音常同時在專輯和單曲上，所以不套「第一名要領先第二名」的規則，第一名過門檻就採用。
   4. 有候選但規則沒把握時，交給 Claude 仲裁（和 YouTube 一樣，信心 ≥ 0.7 才採用，算進每日 Claude 預算並記在 `llm_calls`）。跨文字的歌手名（parser 寫成羅馬拼音 bungeitengoku，Spotify 是 文藝天国）、多了英文副標的歌名（客客氣氣 COURTESY）規則判斷不了，Claude 可以。
 - 找到的答案寫回 `platform_mappings`（`source` 是 `rule` 或 `llm`，不覆蓋使用者或管理者的選擇），下一次匯出同一首歌直接命中。
-- 還是找不到的歌記在 `playlist_exports.missing`，任務頁逐首列出，附「到 Spotify 搜尋」連結讓使用者自己補；之後再匯出只補上清單裡沒有的歌。YouTube 拒絕的影片也用同一個欄位列出。
+- 還是找不到的歌記在 `playlist_exports.missing`，任務頁逐首列出，附「到 Spotify 搜尋」連結讓使用者自己補；之後再匯出會同步清單（ADR-0012）。YouTube 拒絕的影片也用同一個欄位列出。
 
 ### 匯出
 
-- 和 YouTube 共用 `ExportProcessor` 與 `PlaylistClient` 介面：清單建立後立刻存 ID、用描述裡的 `TrackPort job <id>` 找回回應遺失的清單、每次先列出清單已有的歌再補上缺少的。新增一個平台只寫了 adapter、token store 和對歌的 resolver，匯出流程本身沒改。
+- 和 YouTube 共用 `ExportProcessor` 與 `PlaylistClient` 介面：清單建立後立刻存 ID、用描述裡的 `TrackPort job <id>` 找回回應遺失的清單、每次先讀出清單現在的內容再同步（ADR-0012）。新增一個平台只寫了 adapter、token store 和對歌的 resolver，匯出流程本身沒改。
 - 429：把 `Retry-After` 寫進 Redis 的 `ratelimit:spotify`，所有 Spotify 任務在發請求前都先看這個 key，一起暫停到那時（BullMQ delayed job，畫面顯示何時繼續）。`QUOTA_EXCEEDED`、403 直接失敗並說明原因，不重試。
 - 匯出狀態移到新表 `playlist_exports`（主鍵 `(job_id, platform)`）：同一個任務可以同時有 YouTube 和 Spotify 清單，各自記錄清單 ID、完成時間與錯誤。migration 先把既有的 YouTube 匯出紀錄搬過去，再刪掉 `conversion_jobs` 的舊欄位。
 - 同一時間只有一個匯出（任務狀態 `exporting`），另一個平台的按鈕會顯示「另一個匯出正在進行」。
