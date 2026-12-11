@@ -136,31 +136,47 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
       className={`flex flex-col gap-4 rounded-xl transition ${dragging ? 'outline-2 outline-offset-4 outline-dashed outline-accent' : ''}`}
     >
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
-      <label htmlFor="playlist-text" className="text-sm font-bold">
-        貼上歌單
-      </label>
-      <div className="relative">
-        <textarea
-          id="playlist-text"
-          name="text"
-          rows={8}
-          required={!usingShots}
-          maxLength={LIMITS.maxSourceTextLength}
-          placeholder={PLACEHOLDER}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          disabled={busy || usingShots}
-          className={`w-full resize-y rounded-lg border border-transparent bg-surface-2 px-4 py-3 font-mono text-sm leading-relaxed transition placeholder:text-subtle hover:border-surface-3 focus:border-foreground/40 focus:outline-none disabled:opacity-50 ${
-            pending && !usingShots && submittedLines.length > 0 ? 'invisible' : ''
-          }`}
-        />
-        {/* Sent: each line turns into a card on its way to the job page */}
-        <AnimatePresence>
-          {pending && !usingShots && submittedLines.length > 0 && (
-            <SubmittedLines lines={submittedLines} />
-          )}
-        </AnimatePresence>
-      </div>
+      {usingShots ? (
+        <p className="text-sm font-bold">歌單截圖</p>
+      ) : (
+        <label htmlFor="playlist-text" className="text-sm font-bold">
+          貼上歌單
+        </label>
+      )}
+      {/* Screenshots in: the text box folds away (what was typed stays in state) and comes back
+          once the last screenshot is removed. The negative margin folds the form's gap too, so
+          nothing jumps when the box unmounts */}
+      <AnimatePresence initial={false}>
+        {!usingShots && (
+          <motion.div
+            key="text"
+            initial={{ height: 0, opacity: 0, marginBottom: '-1rem' }}
+            animate={{ height: 'auto', opacity: 1, marginBottom: 0 }}
+            exit={{ height: 0, opacity: 0, marginBottom: '-1rem' }}
+            transition={{ type: 'spring', stiffness: 300, damping: 34 }}
+            className="relative overflow-hidden"
+          >
+            <textarea
+              id="playlist-text"
+              name="text"
+              rows={8}
+              required
+              maxLength={LIMITS.maxSourceTextLength}
+              placeholder={PLACEHOLDER}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              disabled={busy}
+              className={`block w-full resize-y rounded-lg border border-transparent bg-surface-2 px-4 py-3 font-mono text-sm leading-relaxed transition placeholder:text-subtle hover:border-surface-3 focus:border-foreground/40 focus:outline-none disabled:opacity-50 ${
+                pending && submittedLines.length > 0 ? 'invisible' : ''
+              }`}
+            />
+            {/* Sent: each line turns into a card on its way to the job page */}
+            <AnimatePresence>
+              {pending && submittedLines.length > 0 && <SubmittedLines lines={submittedLines} />}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="flex flex-col gap-2 text-sm">
         <label className="flex w-fit cursor-pointer items-center gap-2 rounded-full border border-subtle/60 px-4 py-1.5 font-bold transition hover:scale-[1.03] hover:border-foreground">
@@ -175,7 +191,11 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
               e.target.value = '';
             }}
           />
-          {shrinking ? '處理圖片中…' : `或上傳歌單截圖（最多 ${LIMITS.maxScreenshotsPerJob} 張）`}
+          {shrinking
+            ? '處理圖片中…'
+            : usingShots
+              ? `加入更多截圖（最多 ${LIMITS.maxScreenshotsPerJob} 張）`
+              : `或上傳歌單截圖（最多 ${LIMITS.maxScreenshotsPerJob} 張）`}
         </label>
         {!usingShots && (
           <p className="text-xs text-subtle">
@@ -213,7 +233,8 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
               </AnimatePresence>
             </ul>
             <p className="text-muted">
-              會用截圖建立任務（上方文字不會送出）。連續捲動的截圖可以一起上傳，重疊的歌只算一次。
+              會用截圖建立任務。連續捲動的截圖可以一起上傳，重疊的歌只算一次。移除所有截圖，文字框就會回來
+              {text.trim() ? '，剛剛打的文字也還在' : ''}。
             </p>
           </>
         )}

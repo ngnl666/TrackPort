@@ -246,8 +246,8 @@ test('a screenshot pasted with ⌘V / Ctrl+V becomes a job', async ({ page, requ
 
   await expect(page.getByRole('img', { name: '截圖 1：image.png' })).toBeVisible();
   await expect(page.getByText('1 / 3 張截圖')).toBeVisible();
-  // The text box steps aside: the job is made from the screenshot
-  await expect(page.locator('#playlist-text')).toBeDisabled();
+  // The text box folds away: the job is made from the screenshot
+  await expect(page.locator('#playlist-text')).toHaveCount(0);
 
   await page.getByRole('button', { name: '開始轉換' }).click();
   await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
