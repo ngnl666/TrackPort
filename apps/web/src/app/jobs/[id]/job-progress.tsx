@@ -403,7 +403,7 @@ export function JobProgress({
               ) : finished ? (
                 '沒有曲目'
               ) : (
-                'AI 正在一行一行認出歌名與歌手…'
+                '正在一行一行認出歌名與歌手…'
               )}
               {connection === 'reconnecting' && !finished && (
                 <span className="text-subtle">（連線中…）</span>

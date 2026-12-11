@@ -20,7 +20,7 @@ function pickLabel(y: NonNullable<JobTrack['youtube']>): string {
   if (y.source === 'mapping') return '對應表';
   if (y.source === 'playlist') return `原清單的影片（規則比對 ${pct}%）`;
   // The stored score is the rule's; Claude's own confidence is not shown
-  if (y.decidedBy === 'llm') return 'AI 判斷';
+  if (y.decidedBy === 'llm') return '自動判斷';
   if (y.decidedBy === 'rule') return `規則比對 ${pct}%`;
   return `最接近的結果（規則分數 ${pct}%）`;
 }

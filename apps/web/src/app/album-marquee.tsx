@@ -15,9 +15,7 @@ export function AlbumMarquee() {
         <h2 id="marquee-title" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
           華語、日韓、西洋，一次對齊
         </h2>
-        <p className="mt-2 text-sm text-muted">
-          AI 認出每一首歌，配上專輯封面，再幫你建好播放清單。
-        </p>
+        <p className="mt-2 text-sm text-muted">每一首都配上專輯封面，再幫你建好播放清單。</p>
       </div>
       <div className="marquee-mask flex flex-col gap-4">
         {SHOWCASE.map((row, i) => (

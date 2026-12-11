@@ -29,7 +29,8 @@ export default function Home({ searchParams }: PageProps<'/'>) {
               一鍵變成播放清單
             </h1>
             <p className="mt-4 text-base text-muted">
-              貼上文字、截圖或 YouTube 歌單，AI 認出每一首歌，幫你建好 YouTube 或 Spotify 播放清單。
+              貼上文字、截圖或 YouTube 歌單，自動認出每一首歌，幫你建好 YouTube 或 Spotify
+              播放清單。
             </p>
           </div>
           <HeroCovers />
