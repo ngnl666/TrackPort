@@ -24,12 +24,12 @@ export default function Home({ searchParams }: PageProps<'/'>) {
         <section className="flex flex-col gap-6 sm:flex-row sm:items-center">
           <div className="flex-1">
             <h1 className="text-4xl leading-tight font-extrabold tracking-tight text-balance sm:text-5xl">
-              任何歌單，
+              任何歌曲，
               <br />
               一鍵變成播放清單
             </h1>
             <p className="mt-4 text-base text-muted">
-              貼上文字、截圖或 YouTube 歌單，自動認出每一首歌，幫你建好 YouTube 或 Spotify
+              貼上文字、截圖或 YouTube 歌曲，自動找出每一首歌，幫你建好 YouTube 或 Spotify
               播放清單。
             </p>
           </div>

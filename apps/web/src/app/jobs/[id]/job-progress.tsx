@@ -14,6 +14,7 @@ import {
 } from '@trackport/contracts';
 import { motion } from 'motion/react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import {
   startTransition,
   useCallback,
@@ -481,9 +482,18 @@ export function JobProgress({
         )}
 
         {job.status === 'failed' && (
-          <p role="alert" className="rounded-lg bg-danger/15 px-4 py-3 text-sm text-danger">
-            轉換失敗：{job.error ?? '未知錯誤'}
-          </p>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-danger/15 px-4 py-3 text-sm text-danger"
+          >
+            <p>轉換失敗：{job.error ?? '未知錯誤'}</p>
+            <Link
+              href="/"
+              className="shrink-0 rounded-full border border-danger/50 px-4 py-1.5 font-bold transition hover:border-danger hover:bg-danger/10"
+            >
+              回首頁重新轉換
+            </Link>
+          </div>
         )}
 
         {waiting && !finished && (
