@@ -41,25 +41,45 @@ interface SearchResponse {
     releases?: MbRelease[];
     'artist-credit'?: {
       name: string;
-      artist?: { name?: string; 'sort-name'?: string; aliases?: { name?: string }[] };
+      artist?: { id?: string; name?: string; 'sort-name'?: string; aliases?: { name?: string }[] };
     }[];
   }[];
 }
 
 interface MbRelease {
+  title?: string;
   status?: string;
   date?: string;
+  /** Left out by MusicBrainz when it is the recording's own artist */
+  'artist-credit'?: { name?: string; artist?: { id?: string } }[];
   'release-group'?: { id?: string; 'primary-type'?: string; 'secondary-types'?: string[] };
 }
 
 const MAIN_TYPES = new Set(['Album', 'Single', 'EP']);
+const VARIOUS_ARTISTS = '89ad4ac3-39f7-470e-963a-56509c546377';
+const NOT_THE_RECORD = /karaoke|卡拉\s*ok|伴奏|instrumental/i;
+
+/**
+ * A release whose cover can stand for the song: by the song's own artist (search results list
+ * other artists' covers and tribute EPs too), not a various-artists compilation, not karaoke
+ */
+function coverFits(release: MbRelease, artistIds: Set<string>): boolean {
+  const credits = release['artist-credit'] ?? [];
+  const ids = credits.map((c) => c.artist?.id).filter((id): id is string => !!id);
+  if (ids.includes(VARIOUS_ARTISTS) || credits.some((c) => c.name === '群星')) return false;
+  if (ids.length > 0 && artistIds.size > 0 && !ids.some((id) => artistIds.has(id))) return false;
+  return !NOT_THE_RECORD.test(release.title ?? '');
+}
 
 /**
  * The release group a listener knows the song from, for its cover: official before bootleg,
  * an album, EP or single before compilations and live albums, then the earliest. The search
  * already returns the releases, so the cover costs no extra request
  */
-export function rankReleaseGroups(releases: MbRelease[] = []): string[] {
+export function rankReleaseGroups(
+  releases: MbRelease[] = [],
+  artistIds: Set<string> = new Set(),
+): string[] {
   const rank = (r: MbRelease) => {
     const group = r['release-group']!;
     return [
@@ -69,14 +89,15 @@ export function rankReleaseGroups(releases: MbRelease[] = []): string[] {
     ].join('|');
   };
   const ids = releases
-    .filter((r) => r['release-group']?.id)
+    .filter((r) => r['release-group']?.id && coverFits(r, artistIds))
     .sort((a, b) => rank(a).localeCompare(rank(b)))
     .map((r) => r['release-group']!.id!);
   return [...new Set(ids)];
 }
 
 /** The best-ranked release group, art or not */
-export const pickReleaseGroup = (releases?: MbRelease[]) => rankReleaseGroups(releases)[0] ?? null;
+export const pickReleaseGroup = (releases?: MbRelease[], artistIds?: Set<string>) =>
+  rankReleaseGroups(releases, artistIds)[0] ?? null;
 
 /** Release groups checked for a cover per new song (HEAD requests, no image downloaded) */
 const COVER_CHECKS = 3;
@@ -148,14 +169,26 @@ export class MusicBrainzApi implements MusicBrainzClient {
       durationMs: agreed ? (best.length ?? null) : null,
       isrc: best.isrcs?.[0] ?? null,
       score: best.score,
-      releaseGroupMbid: await this.withCover(rankReleaseGroups(best.releases)),
+      releaseGroupMbid: await this.withCover(
+        rankReleaseGroups(
+          best.releases,
+          new Set(
+            (best['artist-credit'] ?? [])
+              .map((a) => a.artist?.id)
+              .filter((id): id is string => !!id),
+          ),
+        ),
+      ),
     };
   }
 
   /** The cover's release group of a known recording (backfilling songs stored before covers) */
   async releaseGroupOf(mbid: string): Promise<string | null> {
     const url = new URL(`https://musicbrainz.org/ws/2/recording/${encodeURIComponent(mbid)}`);
-    url.search = new URLSearchParams({ inc: 'releases+release-groups', fmt: 'json' }).toString();
+    url.search = new URLSearchParams({
+      inc: 'releases+release-groups+artist-credits',
+      fmt: 'json',
+    }).toString();
     await this.limiter.acquire('musicbrainz', INTERVAL_MS);
     const res = await this.fetchFn(url, {
       headers: { 'user-agent': this.userAgent, accept: 'application/json' },
@@ -163,8 +196,14 @@ export class MusicBrainzApi implements MusicBrainzClient {
     });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`MusicBrainz lookup failed: ${res.status}`);
-    const body = (await res.json()) as { releases?: MbRelease[] };
-    return this.withCover(rankReleaseGroups(body.releases));
+    const body = (await res.json()) as {
+      releases?: MbRelease[];
+      'artist-credit'?: { artist?: { id?: string } }[];
+    };
+    const artistIds = new Set(
+      (body['artist-credit'] ?? []).map((a) => a.artist?.id).filter((id): id is string => !!id),
+    );
+    return this.withCover(rankReleaseGroups(body.releases, artistIds));
   }
 
   /**

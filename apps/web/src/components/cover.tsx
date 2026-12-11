@@ -72,11 +72,22 @@ export function Cover({
           fetchPriority={eager ? 'high' : undefined}
           decoding="async"
           draggable={false}
+          // An eager image often finishes before React hydrates, and then onLoad never fires:
+          // read its state when the element is attached
+          ref={(img) => {
+            if (!img?.complete) return;
+            if (img.naturalWidth > 0) setLoaded(source.src);
+            else setFailed((n) => n + 1);
+          }}
           onLoad={() => setLoaded(source.src)}
           onError={() => setFailed((n) => n + 1)}
-          className={`size-full object-cover transition-opacity duration-500 ${
-            source.thumb ? 'scale-[1.34]' : ''
-          } ${loaded === source.src ? 'opacity-100' : 'opacity-0'}`}
+          // Above-the-fold (eager) art shows as soon as it arrives, even before hydration: it
+          // is the page's largest paint. Lazy cards fade in once loaded
+          className={`size-full object-cover ${source.thumb ? 'scale-[1.34]' : ''} ${
+            eager
+              ? ''
+              : `transition-opacity duration-500 ${loaded === source.src ? 'opacity-100' : 'opacity-0'}`
+          }`}
         />
       )}
     </div>

@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { fetchSession, loginUrl } from '@/lib/api';
+import { AlbumMarquee } from './album-marquee';
 import { CreateJobForm } from './create-job-form';
 import { HeroCovers } from './hero-covers';
 import { LogoutButton } from './logout-button';
@@ -58,12 +59,18 @@ async function Account() {
 
   if (!session) {
     return (
-      <a
-        href={loginUrl}
-        className="inline-flex w-fit items-center rounded-full bg-accent px-8 py-3.5 text-base font-bold text-accent-ink transition hover:scale-[1.04] hover:bg-accent-hover"
-      >
-        使用 Google 登入
-      </a>
+      <>
+        <a
+          href={loginUrl}
+          className="inline-flex w-fit items-center rounded-full bg-accent px-8 py-3.5 text-base font-bold text-accent-ink transition hover:scale-[1.04] hover:bg-accent-hover"
+        >
+          使用 Google 登入
+        </a>
+        {/* Full width: out of the centred column, edge to edge */}
+        <div className="mt-8 ml-[calc(50%-50vw)] w-screen">
+          <AlbumMarquee />
+        </div>
+      </>
     );
   }
 

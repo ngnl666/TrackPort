@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   cacheComponents: true,
   experimental: {
+    // Off for builds: a reused .next/cache kept serving the old globals.css (Tailwind through
+    // the Turbopack loader) after the theme colour changed. Vercel restores that cache between
+    // deploys, so a stale stylesheet could ship. Dev keeps its cache (a restart clears doubts)
+    turbopackFileSystemCacheForBuild: false,
     // Up to 3 screenshots of 1.3 MB (LIMITS.maxScreenshotBytes); Vercel caps bodies at 4.5 MB
     serverActions: { bodySizeLimit: '4mb' },
   },

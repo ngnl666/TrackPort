@@ -91,7 +91,7 @@ docker compose -f infra/compose.yml --profile observability down
 
 設計見 [ADR-0010](docs/adr/0010-observability.md)。
 
-介面（第 8 週）：Spotify 風格的深色介面，每首歌一張卡片（背景是專輯封面），勾選要不要加入清單、拖曳調整順序、30 秒試聽、公開分享頁。設計與取捨見 [ADR-0011](docs/adr/0011-cards-covers-and-motion.md)。
+介面（第 8 週）：深色介面、橘色強調色，每首歌一張卡片（背景是專輯封面），勾選要不要加入清單、拖曳調整順序、30 秒試聽、公開分享頁；未登入的首頁有兩排自動輪播的專輯卡片。設計與取捨見 [ADR-0011](docs/adr/0011-cards-covers-and-motion.md)。
 
 - 封面來自 Cover Art Archive（不需要金鑰）。第 8 週以前存的歌沒有封面資訊，補一次（每秒 1 次 MusicBrainz，需要 `MUSICBRAINZ_CONTACT`）：
   ```bash
@@ -164,16 +164,16 @@ docker compose -f infra/compose.yml --profile observability down
 
 ![Semantic cache 門檻曲線](docs/scache-curve.svg)
 
-第 8 週的介面，本機實測（50 首、37 首有專輯封面的歌單；`next start` 的正式建置）：
+第 8 週的介面，本機實測（50 首、34 首有專輯封面的歌單；`next start` 的正式建置）：
 
-| 項目                                   | 數字                                                                        | 怎麼量                                                           |
-| -------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Lighthouse 無障礙、最佳做法            | 首頁、任務頁、分享頁全部 100                                                | Lighthouse 13.6，手機模擬                                        |
-| Lighthouse 效能（手機模擬）            | 首頁 95–100、分享頁 89–99、50 首任務頁 87–90                                | 同上，各跑 3 次；桌機模擬任務頁 99、分享頁 100                   |
-| 50 張卡片的流暢度（4 倍 CPU 降速手機） | 捲動 p95 16.8 ms（60 fps），勾選 p95 16.8 ms，打開卡片 p95 33 ms（5% 掉幀） | Playwright + Pixel 7 模擬 + CDP CPU throttling，記錄每一幀的間隔 |
-| 減少動態效果                           | 打開卡片時面板位移的幀數：一般 37/45，減少動態 1/48（直接出現）             | 同上，`reducedMotion: 'reduce'`                                  |
+| 項目                                   | 數字                                                                              | 怎麼量                                                           |
+| -------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Lighthouse 無障礙、最佳做法            | 首頁、任務頁、分享頁全部 100                                                      | Lighthouse 13.6，手機模擬                                        |
+| Lighthouse 效能（手機模擬）            | 首頁 90–100（未登入，含封面輪播）、分享頁 83–89、50 首任務頁 81–92                | 同上，各跑 3 次；桌機模擬任務頁 99、分享頁 100                   |
+| 50 張卡片的流暢度（4 倍 CPU 降速手機） | 捲動 p95 16.8 ms（60 fps），勾選 p95 16.8 ms，打開卡片 p95 33 ms（5% 掉幀）       | Playwright + Pixel 7 模擬 + CDP CPU throttling，記錄每一幀的間隔 |
+| 減少動態效果                           | 打開卡片時面板位移的幀數：一般 37/45，減少動態 1/48（直接出現）；首頁輪播完全不動 | 同上，`reducedMotion: 'reduce'`                                  |
 
-任務頁的效能分數卡在 90 上下：內容在 API 回應後才串流進頁面，Lighthouse 把 256 KB 的 JS 算進 LCP 的關鍵路徑。過程與修正（模糊背景、封面轉址、版面動畫）見 [`docs/challenges.md`](docs/challenges.md) 第 19 項。
+手機模擬下，分享頁與任務頁的效能沒有達到 90 的目標：內容在 API 回應後才串流進頁面，Lighthouse 把 256 KB 的 JS 算進最大內容繪製的關鍵路徑（分享頁的 LCP 是封面拼貼）。過程與修正（模糊背景、封面轉址、版面動畫、量錯的一輪）見 [`docs/challenges.md`](docs/challenges.md) 第 19 項。
 
 Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢查（候選影片、版本、歌名），原因與數據見 [ADR-0008](docs/adr/0008-semantic-cache-and-screenshots.md)。Spotify 匯出的設計（匯出時才對歌、授權狀態放 Redis、匯出狀態依平台分表）見 [ADR-0009](docs/adr/0009-spotify-export.md)。
 

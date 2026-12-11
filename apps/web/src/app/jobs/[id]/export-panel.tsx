@@ -97,7 +97,7 @@ const alertClass = 'rounded-lg bg-danger/15 px-4 py-2.5 text-sm text-danger';
 
 /** Each platform's own button colour: Spotify's green, YouTube on white */
 const BUTTON: Record<ExportTarget, string> = {
-  spotify: 'bg-accent text-accent-ink hover:bg-accent-hover',
+  spotify: 'bg-spotify text-black hover:bg-spotify-hover',
   youtube: 'bg-foreground text-black',
 };
 

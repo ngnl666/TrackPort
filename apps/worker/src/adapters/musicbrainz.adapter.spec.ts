@@ -101,6 +101,34 @@ describe('pickReleaseGroup', () => {
   });
 });
 
+describe('pickReleaseGroup: covers that stand for the song', () => {
+  const daftPunk = new Set(['daft-punk']);
+  const rel = (id: string, title: string, artist?: { id: string; name: string }) => ({
+    status: 'Official',
+    title,
+    'release-group': { id, 'primary-type': 'Album' },
+    ...(artist && { 'artist-credit': [{ name: artist.name, artist: { id: artist.id } }] }),
+  });
+
+  it("skips other artists' releases, various-artists compilations and karaoke", () => {
+    const releases = [
+      rel('cover-ep', 'Undercover, Vol. 2', {
+        id: 'stringdusters',
+        name: 'The Infamous Stringdusters',
+      }),
+      rel('va', 'Hits 2013', {
+        id: '89ad4ac3-39f7-470e-963a-56509c546377',
+        name: 'Various Artists',
+      }),
+      rel('karaoke', 'Artist Karaoke Series', { id: 'daft-punk', name: 'Daft Punk' }),
+      rel('ram', 'Random Access Memories'),
+    ];
+    expect(pickReleaseGroup(releases, daftPunk)).toBe('ram');
+    // Nothing that fits: no album cover (the card uses the video thumbnail instead)
+    expect(pickReleaseGroup(releases.slice(0, 3), daftPunk)).toBeNull();
+  });
+});
+
 describe('MusicBrainzApi cover check', () => {
   it('skips release groups without a cover in the Cover Art Archive', async () => {
     const releases = [

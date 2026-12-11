@@ -1,9 +1,10 @@
 @import 'tailwindcss';
 
 /*
- * Spotify-style dark theme (week 8): near-black surfaces, white type, Spotify green as the one
- * accent. The app's own name and mark stay distinct from Spotify's (developer terms); the green
- * on "建立 Spotify 播放清單" is Spotify's own button colour.
+ * Dark music-app theme (week 8): near-black surfaces, white type, one warm orange accent.
+ * Orange, not Spotify's green, so TrackPort never looks like Spotify (developer terms); the
+ * green appears only on Spotify's own export button (--spotify). Contrast on #121212: orange
+ * text 7.2:1, black on orange 8.1:1.
  */
 :root {
   color-scheme: dark;
@@ -15,10 +16,13 @@
   --muted: #b3b3b3;
   --subtle: #8a8a8a;
   --border: #2f2f2f;
-  --accent: #1db954;
-  --accent-hover: #1ed760;
+  --accent: #ff7a1a;
+  --accent-hover: #ff8f3d;
   --accent-ink: #000000;
-  --warning: #ffa42b;
+  --spotify: #1db954;
+  --spotify-hover: #1ed760;
+  /* Yellow, so "waiting for review" never reads as the orange accent */
+  --warning: #ffd23f;
   --danger: #f3727f;
 }
 
@@ -34,6 +38,8 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-ink: var(--accent-ink);
+  --color-spotify: var(--spotify);
+  --color-spotify-hover: var(--spotify-hover);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
   /* Kept for older class names */
@@ -92,5 +98,47 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .shimmer {
     animation: none;
+  }
+}
+
+/* Album carousel on the signed-out home page (album-marquee.tsx) */
+.marquee-mask {
+  mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+}
+
+.marquee-viewport {
+  overflow: hidden;
+}
+
+.marquee-track {
+  display: flex;
+  gap: 1rem;
+  width: max-content;
+  animation: marquee 60s linear infinite;
+}
+
+.marquee-reverse {
+  animation-direction: reverse;
+}
+
+.marquee-viewport:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes marquee {
+  to {
+    /* Half the track: the second copy has slid into the first one's place */
+    transform: translateX(calc(-50% - 0.5rem));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
+
+  .marquee-viewport {
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 }

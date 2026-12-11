@@ -71,7 +71,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
         alignItems: 'center',
         gap: 56,
         padding: 60,
-        background: 'linear-gradient(135deg, #1f3d2b 0%, #121212 55%)',
+        background: 'linear-gradient(135deg, #4a2410 0%, #121212 55%)',
         color: '#fff',
         fontFamily: font ? 'Noto Sans TC' : 'sans-serif',
       }}
@@ -100,7 +100,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
         ))}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, gap: 18 }}>
-        <div style={{ display: 'flex', fontSize: 30, color: '#1db954', fontWeight: 800 }}>
+        <div style={{ display: 'flex', fontSize: 30, color: '#ff7a1a', fontWeight: 800 }}>
           TrackPort
         </div>
         <div style={{ display: 'flex', fontSize: 76, fontWeight: 800, lineHeight: 1.05 }}>
