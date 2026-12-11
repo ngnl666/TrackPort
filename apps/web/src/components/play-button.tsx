@@ -49,17 +49,34 @@ export function PlayButton({
       } ${className}`}
     >
       {playing && (
-        <svg viewBox="0 0 36 36" className="absolute inset-0 size-full -rotate-90" aria-hidden>
-          <circle cx="18" cy="18" r="16.5" fill="none" stroke="rgba(0,0,0,.25)" strokeWidth="2.5" />
+        // Inset from the button's edge (r 15 + half the stroke stays inside 18), so the ring
+        // never overlaps the circle's own anti-aliased rim, which made it look ragged. Rotated
+        // inside the SVG rather than with a CSS transform, which can rasterize it blurry
+        <svg
+          viewBox="0 0 36 36"
+          className="pointer-events-none absolute inset-0 size-full"
+          shapeRendering="geometricPrecision"
+          aria-hidden
+        >
           <circle
             cx="18"
             cy="18"
-            r="16.5"
+            r="15"
             fill="none"
-            stroke="#000"
-            strokeWidth="2.5"
-            strokeDasharray={`${progress * 103.7} 103.7`}
+            stroke="rgba(255,255,255,.3)"
+            strokeWidth="2"
+          />
+          <circle
+            cx="18"
+            cy="18"
+            r="15"
+            fill="none"
+            stroke="#fff"
+            strokeWidth="2"
+            pathLength={100}
+            strokeDasharray={`${progress * 100} 100`}
             strokeLinecap="round"
+            transform="rotate(-90 18 18)"
           />
         </svg>
       )}
