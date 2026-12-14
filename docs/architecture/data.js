@@ -235,10 +235,21 @@ window.ARCH = {
       x: 890,
       y: 580,
       w: 125,
-      files: ['infra/compose.yml', 'apps/api/src/infra/redis.module.ts'],
+      files: [
+        'apps/worker/src/conversion-queue.ts',
+        'apps/worker/src/export/export-queue.ts',
+        'apps/worker/src/worker.module.ts',
+        'apps/worker/src/errors.ts',
+        'infra/compose.yml',
+      ],
       notes: [
-        'API 和 Worker 之間唯一的工作通道。jobId 直接用任務 ID，同一個任務不會被排兩次。',
-        'YouTube 配額不足時改成 delayed job，配額重置後自動執行，而不是直接失敗。MusicBrainz 每秒 1 次的限制不靠佇列：同一個任務會連續查好幾首歌，所以改用 Redis 限速器（`ratelimit:musicbrainz`），所有 worker 共用。',
+        'API 和 Worker 之間唯一的工作通道，讓 API 只做快的事：`POST /jobs` 寫入資料庫、排進佇列、回 202，整個請求是毫秒級；要跑幾十秒的解析與比對在 Worker 背景執行。',
+        '兩條佇列：`conversion`（一個工作依序做完解析與比對）和 `export`（寫入 YouTube／Spotify 播放清單）。工作內容只有 `{ jobId }`，任務狀態、歌曲、截圖都在 Postgres；Redis 清空也不會遺失任何進度。',
+        '自動重試：每個工作最多 3 次，5 秒、10 秒指數退避，處理 Claude 529、網路逾時這類暫時性錯誤。重試不會重複花錢：每一步先存進 Postgres，下一次從中斷處接續。重試也救不了的錯誤（找不到歌、輸入有問題）拋出 `JobFailure`，它繼承 BullMQ 的 `UnrecoverableError`，直接跳過剩下的次數。',
+        '配額用完不算失敗：YouTube 配額不足（或 Spotify 回 429）時，`moveToDelayed` 把工作停到配額重置（太平洋時間午夜）或 `Retry-After` 的時間，頁面顯示「等待配額」；時間到自動接續，不消耗重試次數。',
+        '不重複排隊：轉換工作的 jobId 直接用任務 ID，同一個任務排兩次也只有一筆。這和 API 的 `Idempotency-Key` 是兩層保護：一個防同一張歌單建出兩個任務，一個防同一個任務跑兩次。',
+        '控制並行：每條佇列一次只跑 `WORKER_CONCURRENCY` 個（預設 2）。2 GiB 的機器還要放本機 embedding 模型，不能讓任務一擁而上。MusicBrainz 每秒 1 次的限制不靠佇列：同一個任務會連續查好幾首歌，所以改用 Redis 限速器（`ratelimit:musicbrainz`），所有 worker 共用。',
+        '只在放棄時收尾：最後一次嘗試也失敗，Worker 才把任務標成 `failed`、退回額度（只退一次），截圖任務順便刪掉圖片。完成的工作紀錄保留 1 天、失敗的保留 7 天，之後自動清掉。',
         'Redis 用 `noeviction`：記憶體滿了寧可拒絕寫入，也不能悄悄刪掉佇列裡的工作。另外開 `appendonly`，重啟後佇列還在。',
       ],
     },
@@ -798,7 +809,10 @@ window.ARCH = {
           edge: 'api-pgUsers',
           note: '同一個 transaction 寫入 `conversion_jobs`（`queued`）並扣用量。',
         },
-        { edge: 'api-queue', note: '把 parse 工作丟進 BullMQ，jobId 就是任務 ID。' },
+        {
+          edge: 'api-queue',
+          note: 'transaction 提交後才把工作排進 BullMQ 的 `conversion` 佇列：內容只有 `{ jobId }`，BullMQ 的 jobId 就是任務 ID，同一個任務不會排兩次；Worker 也不會撿到被 rollback 掉的任務。',
+        },
         {
           edge: 'browser-web',
           reverse: true,
@@ -811,7 +825,10 @@ window.ARCH = {
       name: '解析',
       summary: '把文字、截圖或 YouTube 歌單變成結構化曲目。',
       steps: [
-        { edge: 'queue-worker', note: 'Worker 取出 parse 工作，任務狀態改為 `parsing`。' },
+        {
+          edge: 'queue-worker',
+          note: 'Worker 取出 `conversion` 工作（一個工作依序做完解析與比對），任務狀態改為 `parsing`。之前的嘗試已經解析過，就直接跳到比對。',
+        },
         {
           edge: 'worker-cache',
           note: '截圖先用所有圖片的 SHA-256 查精確快取（30 天）；同樣的截圖解析過就直接用結果，不呼叫 Claude，`llm_calls` 記 `cache_layer = exact_image`。截圖不用語意快取：兩張不同的圖絕不能共用答案。',
@@ -822,11 +839,10 @@ window.ARCH = {
         },
         {
           edge: 'worker-claude',
-          note: '截圖可以上傳、直接貼上（⌘V／Ctrl+V）或拖進表單。文字交給 Haiku，用 tool use 強制輸出 `{ raw, artist, artist_aliases, title, version, confidence }` 陣列；截圖交給 Sonnet 5.5（最多 3 張，瀏覽器先縮到長邊 2576 px 的 JPEG），因為 Sonnet 5.5 不接受強制 tool，改用 structured outputs 輸出同樣的 JSON，連續捲動的截圖重疊的歌只算一次。兩者都用 Zod 驗證；不合格就重試；解析完立刻刪掉圖片，只留 hash。`artist_aliases` 是歌手的其他名字（金泰亨 → V），只用來在影片標題裡認出歌手。token 用量記到 `llm_calls`。',
+          note: '截圖可以上傳、直接貼上（⌘V／Ctrl+V）或拖進表單。文字交給 Haiku，用 tool use 強制輸出 `{ raw, artist, artist_aliases, title, version, confidence }` 陣列；截圖交給 Sonnet 5.5（最多 3 張，瀏覽器先縮到長邊 2576 px 的 JPEG），因為 Sonnet 5.5 不接受強制 tool，改用 structured outputs 輸出同樣的 JSON，連續捲動的截圖重疊的歌只算一次。兩者都用 Zod 驗證；不合格就重試；解析完立刻刪掉圖片，只留 hash（任務失敗時也一樣）。`artist_aliases` 是歌手的其他名字（金泰亨 → V），只用來在影片標題裡認出歌手。token 用量記到 `llm_calls`。',
         },
         { edge: 'worker-pgUsers', note: '寫入 `job_tracks`，狀態改為 `matching`。' },
-        { edge: 'worker-stream', note: '發出「解析完成，共 N 首」事件。' },
-        { edge: 'queue-worker', reverse: true, note: '把每首歌的 match 工作排進佇列。' },
+        { edge: 'worker-stream', note: '發出「解析完成，共 N 首」事件，同一個工作接著進入比對。' },
       ],
     },
     {
