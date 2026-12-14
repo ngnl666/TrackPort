@@ -1,12 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { createHash } from 'node:crypto';
-import {
-  LIMITS,
-  quotaPeriod,
-  type JobStatus,
-  type ScreenshotMediaType,
-} from '@trackport/contracts';
+import { LIMITS, quotaPeriod, type JobStatus } from '@trackport/contracts';
 import {
   and,
   asc,
@@ -32,6 +27,7 @@ import { METRICS, type Metrics } from './metrics.js';
 import { failures, JobFailure, QuotaExhausted } from './errors.js';
 import { JobEventsService } from './job-events.service.js';
 import { releaseGroupOf, toJobTrack } from './job-view.js';
+import { withoutImageData, type ScreenshotPayload } from './screenshot-payload.js';
 import {
   IMAGE_PARSE_MODEL,
   IMAGE_PROMPT_VERSION,
@@ -57,11 +53,6 @@ interface PlaylistPayload {
   videos?: VideoDetails[];
   /** The playlist had more playable videos than a job takes; only the first ones were kept */
   truncated?: boolean;
-}
-
-/** source_payload of a screenshot job; `data` (base64) is dropped once the songs are saved */
-interface ScreenshotPayload {
-  images: { mediaType: ScreenshotMediaType; sha256: string; data?: string }[];
 }
 
 /** Same images, same songs: a month is long enough to cover re-uploads of a shared screenshot */
@@ -163,10 +154,9 @@ export class ConversionProcessor {
     });
     if (job.sourceType === 'screenshot') {
       // The songs are saved; keep only the hashes, not the user's images
-      const { images } = job.sourcePayload as ScreenshotPayload;
       await this.db
         .update(conversionJobs)
-        .set({ sourcePayload: { images: images.map(({ data: _data, ...rest }) => rest) } })
+        .set({ sourcePayload: withoutImageData(job.sourcePayload as ScreenshotPayload) })
         .where(eq(conversionJobs.id, job.id));
     }
   }
@@ -395,8 +385,9 @@ export class ConversionProcessor {
   }
 
   /**
-   * Called once BullMQ gives up on a job (attempts used up, or a JobFailure). Marks it failed
-   * and, for failures on our side, gives the quota back exactly once (quota_refunded).
+   * Called once BullMQ gives up on a job (attempts used up, or a JobFailure). Marks it failed,
+   * drops a screenshot job's images (no attempt will read them again), and, for failures on our
+   * side, gives the quota back exactly once (quota_refunded).
    */
   async fail(jobId: string, err: Error): Promise<void> {
     const failure = err instanceof JobFailure ? err : null;
@@ -409,6 +400,12 @@ export class ConversionProcessor {
         .set({ status: 'failed', error: message })
         .where(eq(conversionJobs.id, jobId))
         .returning();
+      if (job?.sourceType === 'screenshot') {
+        await tx
+          .update(conversionJobs)
+          .set({ sourcePayload: withoutImageData(job.sourcePayload as ScreenshotPayload) })
+          .where(eq(conversionJobs.id, jobId));
+      }
       if (job) {
         this.metrics?.jobsFinished.inc({ status: 'failed' });
         this.metrics?.jobSeconds.observe(
