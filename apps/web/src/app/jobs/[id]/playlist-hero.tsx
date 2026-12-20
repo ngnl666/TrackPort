@@ -128,58 +128,64 @@ function Collage({
 
   return (
     <div className="relative size-40 shrink-0 sm:size-56">
+      {/* The breathing scale wraps the covers and the progress overlay together, so the
+          overlay grows and shrinks with the tiles instead of sitting still on top of them */}
       <motion.div
         animate={exporting ? { scale: [1, 1.03, 1] } : { scale: 1 }}
         transition={exporting ? { duration: 1.4, repeat: Infinity } : undefined}
-        className={`grid size-full overflow-hidden rounded-md shadow-2xl shadow-black/60 ${
-          covers.length === 4 ? 'grid-cols-2 grid-rows-2' : ''
-        }`}
+        className="relative size-full"
       >
-        {covers.length === 0 ? (
-          <div className="grid size-full place-items-center bg-gradient-to-br from-surface-3 to-surface">
-            <Logo className="size-16 opacity-80" />
+        <div
+          className={`grid size-full overflow-hidden rounded-md shadow-2xl shadow-black/60 ${
+            covers.length === 4 ? 'grid-cols-2 grid-rows-2' : ''
+          }`}
+        >
+          {covers.length === 0 ? (
+            <div className="grid size-full place-items-center bg-gradient-to-br from-surface-3 to-surface">
+              <Logo className="size-16 opacity-80" />
+            </div>
+          ) : (
+            covers.map((t, i) => (
+              <motion.div
+                key={t.id}
+                initial={
+                  onLoad.has(t.id) ? false : { opacity: 0, scale: 0.6, rotate: i % 2 ? 8 : -8 }
+                }
+                animate={{
+                  opacity: added === null || added > i || covers.length === 1 ? 1 : 0.35,
+                  scale: 1,
+                  rotate: 0,
+                }}
+                transition={{ type: 'spring', stiffness: 200, damping: 18, delay: i * 0.08 }}
+                // Each tile fills its quarter whatever the picture's shape (a 16:9 thumbnail
+                // would otherwise make its row shorter)
+                className="min-h-0 min-w-0 overflow-hidden"
+              >
+                <Cover
+                  key={`${t.coverUrl}|${t.youtube?.videoId}`}
+                  coverUrl={t.coverUrl}
+                  videoId={t.youtube?.videoId}
+                  seed={trackTitle(t)}
+                  eager
+                  small={covers.length === 4}
+                  className="size-full"
+                />
+              </motion.div>
+            ))
+          )}
+        </div>
+        {exporting && progress && progress.total > 0 && (
+          <div className="absolute inset-0 grid place-items-center rounded-md bg-black/55 backdrop-blur-[2px]">
+            <span className="text-center">
+              <span className="block text-3xl font-extrabold tabular-nums">
+                {progress.added}
+                <span className="text-lg text-muted">/{progress.total}</span>
+              </span>
+              <span className="text-xs font-bold text-muted">加入中</span>
+            </span>
           </div>
-        ) : (
-          covers.map((t, i) => (
-            <motion.div
-              key={t.id}
-              initial={
-                onLoad.has(t.id) ? false : { opacity: 0, scale: 0.6, rotate: i % 2 ? 8 : -8 }
-              }
-              animate={{
-                opacity: added === null || added > i || covers.length === 1 ? 1 : 0.35,
-                scale: 1,
-                rotate: 0,
-              }}
-              transition={{ type: 'spring', stiffness: 200, damping: 18, delay: i * 0.08 }}
-              // Each tile fills its quarter whatever the picture's shape (a 16:9 thumbnail
-              // would otherwise make its row shorter)
-              className="min-h-0 min-w-0 overflow-hidden"
-            >
-              <Cover
-                key={`${t.coverUrl}|${t.youtube?.videoId}`}
-                coverUrl={t.coverUrl}
-                videoId={t.youtube?.videoId}
-                seed={trackTitle(t)}
-                eager
-                small={covers.length === 4}
-                className="size-full"
-              />
-            </motion.div>
-          ))
         )}
       </motion.div>
-      {exporting && progress && progress.total > 0 && (
-        <div className="absolute inset-0 grid place-items-center rounded-md bg-black/55 backdrop-blur-[2px]">
-          <span className="text-center">
-            <span className="block text-3xl font-extrabold tabular-nums">
-              {progress.added}
-              <span className="text-lg text-muted">/{progress.total}</span>
-            </span>
-            <span className="text-xs font-bold text-muted">加入中</span>
-          </span>
-        </div>
-      )}
       <AnimatePresence>{burst > 0 && <Burst key={burst} />}</AnimatePresence>
     </div>
   );
