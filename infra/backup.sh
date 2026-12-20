@@ -9,6 +9,7 @@
 #
 # Connection from the standard libpq variables: PGHOST, PGUSER, PGPASSWORD, PGDATABASE.
 # Backups are custom-format dumps in /backups (a host folder), kept BACKUP_KEEP_DAYS days.
+# In production the host copies them to S3 afterwards (infra/backup-s3.sh, a systemd timer).
 set -eu
 
 DIR=/backups

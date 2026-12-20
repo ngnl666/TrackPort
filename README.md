@@ -64,7 +64,7 @@ pnpm dev                          # web :3000、api :4000
 4. `.env`：`SPOTIFY_REDIRECT_URI` 和 Dashboard 一字不差；`SPOTIFY_ALLOWED_SUBS` 是可以連結 Spotify 的 Google 帳號 sub（逗號分隔，管理者不用列）。也需要 `TOKEN_ENCRYPTION_KEY`。
 5. 重新啟動 `pnpm dev`，在任務頁按「連結 Spotify 帳號」→「建立 Spotify 播放清單」。
 
-資料庫備份（第 6 週）：正式環境的 `backup` 容器每天台北時間凌晨 3 點 `pg_dump` 到 `/opt/trackport/backups`，保留 7 天。本機：
+資料庫備份（第 6 週）：正式環境的 `backup` 容器每天台北時間凌晨 3 點 `pg_dump` 到 `/opt/trackport/backups`，保留 7 天。30 分鐘後，主機上的 systemd timer 用 `infra/backup-s3.sh` 把這些檔案同步到 S3（`BACKUP_S3_URI`），S3 上的舊檔由 bucket 的生命週期規則刪除，所以 EC2 不見了備份也還在。本機：
 
 ```bash
 docker compose -f infra/compose.yml --profile backup run --rm backup run     # 備份一次到 infra/backups
@@ -191,17 +191,21 @@ Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢�
 驗收：正式網域登入成功；`api.` 的 SSE ping 推得到瀏覽器；Spotify 驗證結果寫成 ADR。
 
 1. **網域**：準備 `app.<domain>`（Vercel）與 `api.<domain>`（EC2）。
-2. **Google OAuth**：Google Cloud Console 建立「網頁應用程式」用戶端，授權重新導向 URI 填 `https://api.<domain>/auth/google/callback`（本機另加 `http://localhost:4000/auth/google/callback`）。
-3. **EC2**：t3.small、Amazon Linux 2023、EBS gp3 30 GB；安全群組只開 22、80、443。22 要允許 `0.0.0.0/0`，因為 GitHub Actions 的執行機器 IP 不固定；Amazon Linux 預設只接受金鑰登入、不能用密碼，風險可控。之後可以改用 SSM Run Command，就能完全關掉 22。先在 Billing 設預算告警。
-   - 掛 IAM role，允許 `ssm:GetParametersByPath` 讀 `/trackport/prod/*`。
-   - `sudo bash scripts/ec2-bootstrap.sh`（Docker、Compose、2 GB swap、`/opt/trackport`）。
+2. **Google OAuth**：Google Cloud Console 建立「網頁應用程式」用戶端，授權重新導向 URI 填 `https://api.<domain>/auth/google/callback`（本機另加 `http://localhost:4000/auth/google/callback`）。連結 YouTube 也走同一個 callback。
+   - 同意畫面停在「測試中」時，含 YouTube 這類敏感 scope 的 refresh token 7 天後就會失效：使用者一週後匯出會被要求重新連結 YouTube。作品集展示可以接受；要長期使用得把同意畫面發布並通過 Google 審查。
+3. **EC2**：t3.small、Amazon Linux 2023、EBS gp3 30 GB；安全群組開 TCP 22、80、443，以及 UDP 443（Caddy 的 HTTP/3，不開也能用，只是退回 HTTP/2）。22 要允許 `0.0.0.0/0`，因為 GitHub Actions 的執行機器 IP 不固定；Amazon Linux 預設只接受金鑰登入、不能用密碼，風險可控。之後可以改用 SSM Run Command，就能完全關掉 22。先在 Billing 設預算告警。
+   - 掛 IAM role，允許 `ssm:GetParametersByPath` 讀 `/trackport/prod/*`，以及第 4 步 S3 備份需要的權限。EC2、SSM 參數、S3 bucket 放在同一個 region。
+   - `sudo bash scripts/ec2-bootstrap.sh`（Docker、Compose、2 GB swap、`/opt/trackport`、每天把備份同步到 S3 的 systemd timer）。
    - `api.<domain>` 的 A 記錄指向 EC2 的 Elastic IP。
-4. **SSM Parameter Store**（`/trackport/prod/` 底下，秘密用 SecureString）：
-   `API_DOMAIN`、`API_PUBLIC_URL`、`WEB_PUBLIC_URL`、`COOKIE_DOMAIN`、`SESSION_SECRET`、`ANTHROPIC_API_KEY`、`YOUTUBE_API_KEY`、`POSTGRES_PASSWORD`、`DATABASE_URL`（host 用 `postgres`）、`REDIS_URL`（`redis://redis:6379`）、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`ADMIN_GOOGLE_SUBS`、`TOKEN_ENCRYPTION_KEY`、`MUSICBRAINZ_CONTACT`。
+4. **S3 備份**：建一個 bucket（同 region、封鎖所有公開存取、不開版本控制），加生命週期規則「30 天後刪除」。IAM role 允許 `s3:ListBucket`（這個 bucket）與 `s3:PutObject`（`<bucket>/postgres/*`），SSM 加 `BACKUP_S3_URI=s3://<bucket>/postgres`。沒設這個參數時 timer 什麼都不做。確認方式：`sudo systemctl start trackport-backup-s3`，再看 `journalctl -u trackport-backup-s3`。
+5. **SSM Parameter Store**（`/trackport/prod/` 底下，秘密用 SecureString）：
+   `API_DOMAIN`、`API_PUBLIC_URL`、`WEB_PUBLIC_URL`、`COOKIE_DOMAIN`、`SESSION_SECRET`、`ANTHROPIC_API_KEY`、`YOUTUBE_API_KEY`、`POSTGRES_PASSWORD`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`ADMIN_GOOGLE_SUBS`、`TOKEN_ENCRYPTION_KEY`、`MUSICBRAINZ_CONTACT`、`BACKUP_S3_URI`。
+   - 不用放 `DATABASE_URL`、`REDIS_URL`：`infra/compose.yml` 的 backend 用 `environment` 指定了這兩個值（密碼取自 `POSTGRES_PASSWORD`），優先於 `.env`。
+   - `POSTGRES_PASSWORD` 要在第一次部署前設好：Postgres 只在第一次建立資料 volume 時讀它，之後改參數不會改到資料庫的密碼。
    - 第 6 週起：`SPOTIFY_CLIENT_ID`、`SPOTIFY_REDIRECT_URI`、`SPOTIFY_ALLOWED_SUBS`。
    - 第 7 週起（Grafana Cloud 免費方案 → Connections → Prometheus → 取得 remote write 網址與帳號，建立有 `metrics:write` 權限的 token）：`GRAFANA_CLOUD_PROMETHEUS_URL`、`GRAFANA_CLOUD_PROMETHEUS_USER`、`GRAFANA_CLOUD_API_KEY`。在 Grafana Cloud 匯入 `infra/grafana/dashboards/trackport.json`，資料來源選該 Prometheus。
-5. **GitHub**：建立 `production` environment，設 secrets `EC2_HOST`、`EC2_SSH_KEY`；推到 `main` 後 CI 綠燈會自動部署。
-6. **Vercel**：匯入 repo，Root Directory 設 `apps/web`，環境變數 `NEXT_PUBLIC_API_URL=https://api.<domain>`，網域綁 `app.<domain>`。
-7. **驗收**：在 `https://app.<domain>` 登入 → 首頁顯示「本月剩 10 次」→ 建立一個任務，任務頁的進度即時更新（瀏覽器直連 `api.` 的 SSE）。
-8. **Spotify**：`bash scripts/spotify-check.sh`，結果填進 `docs/adr/0002-spotify-development-mode.md`。
-9. **Anthropic Console**：設好每月花費上限；開始標註 50 首評測集（放 `eval/`）。
+6. **GitHub**：建立 `production` environment，設 secrets `EC2_HOST`、`EC2_SSH_KEY`；推到 `main` 後 CI 綠燈會自動部署。
+7. **Vercel**：匯入 repo，Root Directory 設 `apps/web`，環境變數 `NEXT_PUBLIC_API_URL=https://api.<domain>`，網域綁 `app.<domain>`。
+8. **驗收**：在 `https://app.<domain>` 登入 → 首頁顯示「本月剩 10 次」→ 建立一個任務，任務頁的進度即時更新（瀏覽器直連 `api.` 的 SSE）。
+9. **Spotify**：`bash scripts/spotify-check.sh`，結果填進 `docs/adr/0002-spotify-development-mode.md`。
+10. **Anthropic Console**：設好每月花費上限；開始標註 50 首評測集（放 `eval/`）。
