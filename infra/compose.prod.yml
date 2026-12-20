@@ -40,9 +40,10 @@ services:
     mem_limit: 64m
     restart: unless-stopped
 
-  # Metrics to Grafana Cloud (spec: the host runs only Alloy; Prometheus and Grafana are hosted)
+  # Metrics to Grafana Cloud (spec: the host runs only Alloy; Prometheus and Grafana are hosted).
+  # Keeps the base file's `alloy` profile: deploy-remote.sh turns it on only once
+  # GRAFANA_CLOUD_PROMETHEUS_URL is in SSM, so a deploy never waits on an unconfigured Alloy
   alloy:
-    profiles: !reset []
     volumes: !override
       - ./config.alloy:/etc/alloy/config.alloy:ro
     env_file: !override

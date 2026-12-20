@@ -34,7 +34,7 @@
 
 ### 收集與顯示
 
-- 正式環境：Compose 多一個 `alloy` 容器（`grafana/alloy`，記憶體上限 100 MB），每 30 秒從 Docker 內網抓 `backend:4000/metrics`，用 remote_write 推到 Grafana Cloud 的 Prometheus（免費方案）。設定在 `infra/config.alloy`，帳號資訊放 SSM：`GRAFANA_CLOUD_PROMETHEUS_URL`、`GRAFANA_CLOUD_PROMETHEUS_USER`、`GRAFANA_CLOUD_API_KEY`。
+- 正式環境：Compose 多一個 `alloy` 容器（`grafana/alloy`，記憶體上限 100 MB），每 30 秒從 Docker 內網抓 `backend:4000/metrics`，用 remote_write 推到 Grafana Cloud 的 Prometheus（免費方案）。設定在 `infra/config.alloy`，帳號資訊放 SSM：`GRAFANA_CLOUD_PROMETHEUS_URL`、`GRAFANA_CLOUD_PROMETHEUS_USER`、`GRAFANA_CLOUD_API_KEY`。部署腳本只在 `GRAFANA_CLOUD_PROMETHEUS_URL` 有值時才啟動 Alloy（`alloy` profile），所以還沒接 Grafana Cloud 時部署不會被一個設定不完整的容器卡住。
 - `/metrics` 不對外：Caddy 對 `/metrics` 直接回 404，只有 Docker 內網拿得到。
 - 儀表板是 repo 裡的 JSON（`infra/grafana/dashboards/trackport.json`），資料來源用變數，同一份可以匯入 Grafana Cloud，也可以在本機用。
 - 本機：`docker compose -f infra/compose.yml --profile observability up -d prometheus grafana`，Prometheus 抓 host 上的 `:4000`（`pnpm dev`）與 `:4100`（瀏覽器測試的 API），Grafana 在 `http://localhost:3300`，免登入、首頁就是儀表板。

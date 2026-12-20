@@ -203,7 +203,7 @@ Semantic cache 只放在比對仲裁前，並在向量命中後再做精確檢�
    - 不用放 `DATABASE_URL`、`REDIS_URL`：`infra/compose.yml` 的 backend 用 `environment` 指定了這兩個值（密碼取自 `POSTGRES_PASSWORD`），優先於 `.env`。
    - `POSTGRES_PASSWORD` 要在第一次部署前設好：Postgres 只在第一次建立資料 volume 時讀它，之後改參數不會改到資料庫的密碼。
    - 第 6 週起：`SPOTIFY_CLIENT_ID`、`SPOTIFY_REDIRECT_URI`、`SPOTIFY_ALLOWED_SUBS`。
-   - 第 7 週起（Grafana Cloud 免費方案 → Connections → Prometheus → 取得 remote write 網址與帳號，建立有 `metrics:write` 權限的 token）：`GRAFANA_CLOUD_PROMETHEUS_URL`、`GRAFANA_CLOUD_PROMETHEUS_USER`、`GRAFANA_CLOUD_API_KEY`。在 Grafana Cloud 匯入 `infra/grafana/dashboards/trackport.json`，資料來源選該 Prometheus。
+   - 第 7 週起（Grafana Cloud 免費方案 → Connections → Prometheus → 取得 remote write 網址與帳號，建立有 `metrics:write` 權限的 token）：`GRAFANA_CLOUD_PROMETHEUS_URL`、`GRAFANA_CLOUD_PROMETHEUS_USER`、`GRAFANA_CLOUD_API_KEY`。在 Grafana Cloud 匯入 `infra/grafana/dashboards/trackport.json`，資料來源選該 Prometheus。這三個參數是選用的：沒設時部署會跳過 Alloy（指標不推送），補上後下一次部署就會啟動它。
 6. **GitHub**：建立 `production` environment，設 secrets `EC2_HOST`、`EC2_SSH_KEY`；推到 `main` 後 CI 綠燈會自動部署。
 7. **Vercel**：匯入 repo，Root Directory 設 `apps/web`，環境變數 `NEXT_PUBLIC_API_URL=https://api.<domain>`，網域綁 `app.<domain>`。
 8. **驗收**：在 `https://app.<domain>` 登入 → 首頁顯示「本月剩 10 次」→ 建立一個任務，任務頁的進度即時更新（瀏覽器直連 `api.` 的 SSE）。
