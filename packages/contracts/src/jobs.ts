@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LIMITS } from './limits.js';
+import { songLines } from './song-lines.js';
 import { parsePlaylistLink } from './youtube.js';
 
 export const JobStatus = z.enum([
@@ -19,8 +20,6 @@ export type TrackStatus = z.infer<typeof TrackStatus>;
 export const TargetPlatform = z.enum(['youtube', 'spotify']);
 export type TargetPlatform = z.infer<typeof TargetPlatform>;
 
-const nonEmptyLines = (text: string) => text.split(/\r?\n/).filter((l) => l.trim() !== '').length;
-
 export const UNSUPPORTED_PLAYLIST_MESSAGE =
   '這種清單無法讀取（自動產生的合輯、喜歡的影片、稍後觀看）。請改用公開或不公開的播放清單。';
 
@@ -39,7 +38,7 @@ export const CreateJobRequest = z.discriminatedUnion('sourceType', [
       .trim()
       .min(1, '請貼上至少一首歌')
       .max(LIMITS.maxSourceTextLength, `內容太長，最多 ${LIMITS.maxSourceTextLength} 字`)
-      .refine((t) => nonEmptyLines(t) <= LIMITS.maxTracksPerJob, {
+      .refine((t) => songLines(t).length <= LIMITS.maxTracksPerJob, {
         message: `一次最多 ${LIMITS.maxTracksPerJob} 首歌`,
       }),
     targetPlatform: TargetPlatform.default('youtube'),

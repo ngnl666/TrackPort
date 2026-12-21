@@ -1,6 +1,11 @@
 'use client';
 
-import { LIMITS, parsePlaylistLink, UNSUPPORTED_PLAYLIST_MESSAGE } from '@trackport/contracts';
+import {
+  LIMITS,
+  parsePlaylistLink,
+  songLines,
+  UNSUPPORTED_PLAYLIST_MESSAGE,
+} from '@trackport/contracts';
 import {
   useActionState,
   useEffect,
@@ -44,9 +49,11 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
   const [dragging, setDragging] = useState(false);
 
   const lines = text.split('\n').filter((l) => l.trim() !== '').length;
+  // Songs, not lines: a list copied from a music app takes several lines per song
+  const songs = songLines(text);
   const playlist = parsePlaylistLink(text);
   const unsupported = !!playlist && 'unsupported' in playlist;
-  const tooMany = !playlist && lines > LIMITS.maxTracksPerJob;
+  const tooMany = !playlist && songs.length > LIMITS.maxTracksPerJob;
   const usingShots = shots.length > 0;
   const busy = disabled || pending || shrinking;
 
@@ -111,7 +118,7 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     // The job page shows these as placeholder cards until the parser answers
-    rememberPendingLines(usingShots ? [] : text.split('\n').filter((l) => l.trim() !== ''));
+    rememberPendingLines(usingShots ? [] : songs);
     if (!usingShots) return; // a plain form post with the text
     e.preventDefault();
     const data = new FormData();
@@ -120,11 +127,7 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
     startTransition(() => formAction(data));
   }
 
-  const submittedLines = text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .slice(0, 12);
+  const submittedLines = songs.slice(0, 12);
 
   return (
     <form
@@ -265,7 +268,7 @@ export function CreateJobForm({ disabled }: { disabled: boolean }) {
               ? UNSUPPORTED_PLAYLIST_MESSAGE
               : playlist
                 ? `YouTube 播放清單：會讀取前 ${LIMITS.maxTracksPerJob} 支可播放的影片`
-                : `${lines} / ${LIMITS.maxTracksPerJob} 行`}
+                : `${songs.length} / ${LIMITS.maxTracksPerJob} 首`}
         </span>
         <motion.button
           type="submit"
