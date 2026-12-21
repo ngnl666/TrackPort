@@ -33,6 +33,15 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
             </nav>
           </header>
           <main className="relative flex-1">{children}</main>
+          {/* Google's OAuth verification looks for the privacy policy linked from the home page */}
+          <footer className="border-t border-white/5">
+            <div className="mx-auto flex max-w-6xl gap-6 px-4 py-6 text-xs text-muted">
+              <span>© 2026 TrackPort</span>
+              <Link href="/privacy" className="hover:text-foreground">
+                隱私權政策
+              </Link>
+            </div>
+          </footer>
         </Providers>
       </body>
     </html>
