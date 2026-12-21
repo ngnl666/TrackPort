@@ -133,7 +133,7 @@ export function PlayAllButton({
           <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
         </svg>
       ) : (
-        <svg viewBox="0 0 24 24" className="ml-1 size-8" aria-hidden>
+        <svg viewBox="0 0 24 24" className="size-8" aria-hidden>
           <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
         </svg>
       )}
