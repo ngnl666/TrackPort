@@ -1,5 +1,5 @@
 import type { PlaylistPrivacy } from '@trackport/contracts';
-import { failures, QuotaExhausted } from '../errors.js';
+import { failures, JobFailure, QuotaExhausted } from '../errors.js';
 import type { AccessTokenSource } from '../oauth/google-tokens.js';
 
 /** Quota units per call (YouTube Data API v3 cost table); charged to the budget before each call */
@@ -102,12 +102,27 @@ export class YouTubePlaylistApi implements PlaylistClient {
   }
 
   async create(title: string, description: string, privacy: PlaylistPrivacy): Promise<string> {
-    const body = await this.call<{ id?: string }>(
-      'POST',
-      'playlists',
-      { part: 'snippet,status' },
-      { snippet: { title, description }, status: { privacyStatus: privacy } },
-    );
+    let body: { id?: string };
+    try {
+      body = await this.call<{ id?: string }>(
+        'POST',
+        'playlists',
+        { part: 'snippet,status' },
+        { snippet: { title, description }, status: { privacyStatus: privacy } },
+      );
+    } catch (err) {
+      // playlists.insert names no playlist, so "playlistForbidden" here means the account has no
+      // channel to own one (seen on a Google account that never created a YouTube channel)
+      if (
+        err instanceof JobFailure &&
+        err.code === 'export_unavailable' &&
+        err.cause instanceof ApiError &&
+        err.cause.reason === 'playlistForbidden'
+      ) {
+        throw failures.youtubeNoChannel(err.cause);
+      }
+      throw err;
+    }
     if (!body.id) throw new Error('YouTube created a playlist without an id');
     return body.id;
   }
@@ -252,7 +267,11 @@ export class YouTubePlaylistApi implements PlaylistClient {
     if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') {
       throw new QuotaExhausted('youtube', err);
     }
-    if (reason === 'youtubeSignupRequired') throw failures.youtubeNoChannel(err);
+    // No YouTube channel on this Google account: youtubeSignupRequired on some calls,
+    // channelNotFound on playlists.list?mine=true (seen in production)
+    if (reason === 'youtubeSignupRequired' || reason === 'channelNotFound') {
+      throw failures.youtubeNoChannel(err);
+    }
     if (reason === 'manualSortRequired') throw failures.youtubeManualSort(err);
     if (res.status === 401 || reason === 'insufficientPermissions') {
       throw failures.youtubeReauthorize(err);

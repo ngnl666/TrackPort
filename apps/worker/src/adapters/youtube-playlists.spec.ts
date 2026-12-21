@@ -32,6 +32,20 @@ describe('YouTubePlaylistApi', () => {
     await expect(scope.api.items('PL1')).rejects.toMatchObject({ code: 'youtube_reauthorize' });
   });
 
+  it('tells the user to create a YouTube channel when the account has none', async () => {
+    const find = setup(errorBody(404, 'channelNotFound'));
+    await expect(find.api.findByMarker('m')).rejects.toMatchObject({ code: 'youtube_no_channel' });
+    const create = setup(errorBody(403, 'playlistForbidden'));
+    await expect(create.api.create('t', 'd', 'private')).rejects.toMatchObject({
+      code: 'youtube_no_channel',
+    });
+    // On an existing playlist the same reason means something else: keep the generic failure
+    const add = setup(errorBody(403, 'playlistForbidden'));
+    await expect(add.api.add('PL1', 'v1', null)).rejects.toMatchObject({
+      code: 'export_unavailable',
+    });
+  });
+
   it('waits for the quota instead of failing', async () => {
     const { api } = setup(errorBody(403, 'quotaExceeded'));
     await expect(api.add('PL1', 'v1', null)).rejects.toBeInstanceOf(QuotaExhausted);
